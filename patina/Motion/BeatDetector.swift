@@ -26,7 +26,7 @@ nonisolated struct ConductorBeat: Equatable, Sendable {
 /// 1. 手必須「正在往下移動」夠快才算（把加速度累加成速度來判斷）。
 ///    單純抬手、或打到底後的反彈抖動，手都不是在往下衝，所以不算。
 /// 2. 算到一拍之後，速度歸零重新累積，反彈不會被當成下一拍。
-/// 3. 兩拍之間至少隔 `minimumInterval` 秒，而且不能短於上一個拍距的一半。
+/// 3. 兩拍之間至少隔 `minimumInterval` 秒，而且不能短於近期典型拍距的一半。
 final class BeatDetector: ObservableObject {
     /// 每偵測到一拍就呼叫。
     var onBeat: ((ConductorBeat) -> Void)?
@@ -102,7 +102,10 @@ final class BeatDetector: ObservableObject {
             let up = -(a.x * g.x + a.y * g.y + a.z * g.z) / gLength
             let time = data.timestamp
             // 資料是送到主執行緒（.main）的，所以可以直接交給主執行緒上的偵測邏輯。
-            MainActor.assumeIsolated { self.process(up: up, time: time) }
+            MainActor.assumeIsolated {
+                guard self.isRunning else { return }
+                self.process(up: up, time: time)
+            }
         }
         #endif
     }
@@ -125,11 +128,22 @@ final class BeatDetector: ObservableObject {
 
     /// 處理一筆感測資料。time 是感測器量到的時間（開機後秒數，和 AudioManager.now() 同一個時鐘）。
     func process(up raw: Double, time: Double) {
-        let dt = lastSampleTime.map { min(max(time - $0, 0), 0.05) } ?? 0.01
+        guard raw.isFinite, time.isFinite else { return }
+        var dt = 0.01
+        if let lastSampleTime {
+            guard time > lastSampleTime else { return }
+            let gap = time - lastSampleTime
+            if gap > 0.1 {
+                // 跨過資料中斷的峰值已經過期，不可用恢復後的第一筆補發。
+                resetStroke()
+            } else {
+                dt = gap
+            }
+        }
         lastSampleTime = time
 
-        // 簡單低通濾波：把手抖的細碎雜訊抹平一點，但不能太平，不然拍點會變慢。
-        filtered += 0.5 * (raw - filtered)
+        // 100 Hz 時等同原先的 0.5，取樣間距改變時維持相同的濾波時間常數。
+        filtered += (1 - exp2(-dt / 0.01)) * (raw - filtered)
         record(filtered, at: time)
 
         // 加速度累加成速度（往下為正）。加一點「漏水」讓誤差不會越積越大。
@@ -158,11 +172,16 @@ final class BeatDetector: ObservableObject {
         }
     }
 
-    /// 這一刻距離上一拍至少要隔多久：固定下限，以及上一個拍距的一半（取較長者）。
+    // 單次漏拍會讓拍距加倍。用最近三個拍距的中位數限制延長量，
+    // 並允許新的短拍距立即縮短保護期。資料不足時只用使用者設定。
     private var currentRefractory: Double {
-        guard beatTimes.count >= 2 else { return minimumInterval }
-        let last = beatTimes[beatTimes.count - 1] - beatTimes[beatTimes.count - 2]
-        return last < 2 ? max(minimumInterval, last * 0.5) : minimumInterval
+        let n = beatTimes.count
+        guard n >= 4 else { return minimumInterval }
+        let a = beatTimes[n - 1] - beatTimes[n - 2]
+        let b = beatTimes[n - 2] - beatTimes[n - 3]
+        let c = beatTimes[n - 3] - beatTimes[n - 4]
+        guard max(a, b, c) < 2 else { return minimumInterval }
+        return max(minimumInterval, min(a, max(b, c)) * 0.5)
     }
 
     private func emit(_ beat: ConductorBeat) {
@@ -181,14 +200,18 @@ final class BeatDetector: ObservableObject {
         }
     }
 
-    private func resetPeak() {
+    private func resetStroke() {
         filtered = 0
         inPeak = false
         peakValue = 0
-        lastBeatTime = -Double.infinity
         downVelocity = 0
         recentDownSpeed = 0
         lastSampleTime = nil
+    }
+
+    private func resetPeak() {
+        resetStroke()
+        lastBeatTime = -Double.infinity
         beatTimes.removeAll()
         recentSignal.removeAll()
     }

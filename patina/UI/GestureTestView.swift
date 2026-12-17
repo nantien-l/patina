@@ -14,6 +14,14 @@ struct GestureTestView: View {
             MotionWaveform(detector: detector)
                 .frame(height: 150)
 
+            if detector.isMotionAvailable {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    Text(sampleStatus)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             beatCounter
 
             Text(detector.isMotionAvailable
@@ -38,6 +46,19 @@ struct GestureTestView: View {
             padFocused = true
         }
         .onDisappear { detector.stop() }
+    }
+
+    // 取樣間隔看感測器時間戳，資料年齡另含主執行緒等待時間。
+    private var sampleStatus: String {
+        let samples = detector.recentSignal
+        guard let first = samples.first, let last = samples.last, last.time > first.time else {
+            return "等待動作資料…"
+        }
+        let hz = Double(samples.count - 1) / (last.time - first.time)
+        let gap = zip(samples.dropFirst(), samples).map { $0.time - $1.time }.max() ?? 0
+        let age = max(0, AudioManager.now() - last.time)
+        return String(format: "%.0f Hz · 最大間隔 %.0f ms · 最新資料距今 %.0f ms",
+                      hz, gap * 1000, age * 1000)
     }
 
     private var beatCounter: some View {
