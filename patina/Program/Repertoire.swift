@@ -1,0 +1,92 @@
+import SwiftUI
+
+/// 一部作品（例如德弗札克第九號〈新世界〉），底下分樂章，樂章底下是可以指揮的片段。
+/// 片段對應到 App 裡的一個 `<id>.beats.json`（`Piece.id`）。
+struct Work: Identifiable, Hashable {
+    let id: String
+    /// 作曲家，節目單上全大寫顯示。
+    let composer: String
+    /// 中文曲名，例如「新世界」。
+    let title: String
+    /// 編號與調性，例如 "Symphony No. 9 in E minor, Op. 95"。
+    let catalogue: String
+    /// 小卡用的短版，例如 "No. 9 · Op. 95"。
+    let shortCatalogue: String
+    let winding: Winding
+    /// 卡片底色（琴盒絨布或弓根木頭）。
+    let cloth: Color
+    /// 演出單位；曲目 json 沒寫時用這個。
+    let performer: String?
+    let movements: [Movement]
+}
+
+struct Movement: Identifiable, Hashable {
+    /// 羅馬數字，例如 "IV."。
+    let numeral: String
+    /// 義大利文速度標記，例如 "Allegro con fuoco"。
+    let tempo: String
+    /// 中文，例如「第四樂章」。
+    let name: String
+    let segments: [Segment]
+    var id: String { numeral }
+}
+
+struct Segment: Identifiable, Hashable {
+    /// 對應的 `Piece.id`。
+    let pieceID: String
+    /// 同一樂章有好幾段時的名字，例如「結尾」。只有一段就留空。
+    let label: String?
+    var id: String { pieceID }
+}
+
+/// 節目單：App 裡有哪些作品。沒有音檔的作品顯示「即將上演」。
+enum Repertoire {
+    static let ntuso = "National Taiwan University Symphony Orchestra"
+
+    static let works: [Work] = [
+        Work(id: "newworld", composer: "Dvořák", title: "New World",
+             catalogue: "Symphony No. 9 in E minor, Op. 95", shortCatalogue: "No. 9 · Op. 95",
+             winding: .newWorld, cloth: Palette.forest, performer: ntuso,
+             movements: [
+                Movement(numeral: "I.", tempo: "Adagio – Allegro molto", name: "1st Movement", segments: [
+                    Segment(pieceID: "Dvorak-9-mov1-clip1", label: "Segment 1"),
+                    Segment(pieceID: "Dvorak-9-mov1-clip2-end", label: "Ending"),
+                ]),
+                Movement(numeral: "II.", tempo: "Largo", name: "2nd Movement", segments: [
+                    Segment(pieceID: "Dvorak-9-mov2-clip1", label: nil),
+                ]),
+                Movement(numeral: "IV.", tempo: "Allegro con fuoco", name: "4th Movement", segments: [
+                    Segment(pieceID: "Dvorak-9-mov4-theEpicOne", label: nil),
+                ]),
+             ]),
+        Work(id: "eroica", composer: "Beethoven", title: "Eroica",
+             catalogue: "Symphony No. 3 in E-flat major, Op. 55", shortCatalogue: "No. 3 · Op. 55",
+             winding: .eroica, cloth: Palette.frog, performer: ntuso, movements: []),
+        Work(id: "pathetique", composer: "Tchaikovsky", title: "Pathétique",
+             catalogue: "Symphony No. 6 in B minor, Op. 74", shortCatalogue: "No. 6 · Op. 74",
+             winding: .pathetique, cloth: Palette.oxblood, performer: ntuso, movements: []),
+    ]
+
+    /// 一次演出：哪部作品、哪個樂章、哪一段。
+    struct Program: Hashable {
+        let work: Work
+        let movement: Movement
+        let segment: Segment
+
+        /// 例如「第四樂章」或「第一樂章 · 結尾」。
+        var movementTitle: String {
+            segment.label.map { "\(movement.name) · \($0)" } ?? movement.name
+        }
+    }
+
+    static func locate(_ pieceID: String) -> Program? {
+        for work in works {
+            for movement in work.movements {
+                if let segment = movement.segments.first(where: { $0.pieceID == pieceID }) {
+                    return Program(work: work, movement: movement, segment: segment)
+                }
+            }
+        }
+        return nil
+    }
+}

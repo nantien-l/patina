@@ -1,0 +1,68 @@
+import SwiftUI
+import Combine
+
+/// 正式流程的路線：選曲 → 場地 → 指揮台（曲終在指揮台上浮出）。
+nonisolated enum Route: Hashable, Sendable {
+    case hall(pieceID: String)
+    case podium(pieceID: String)
+}
+
+/// 整個 App 共用的狀態：播放器、讀進來的曲目、導覽路徑和演出設定。
+final class AppModel: ObservableObject {
+    let audio = AudioManager()
+
+    @Published var path: [Route] = []
+    /// bundle 裡讀到的曲目，以 id 查詢。
+    @Published private(set) var pieces: [String: Piece] = [:]
+
+    /// 起奏前的預備拍數（0–2）。
+    @Published var countInBeats: Int {
+        didSet { UserDefaults.standard.set(countInBeats, forKey: Keys.countIn) }
+    }
+    /// 演奏中樂團跟著你變速。
+    @Published var followsTempo: Bool {
+        didSet { UserDefaults.standard.set(followsTempo, forKey: Keys.followsTempo) }
+    }
+    @Published var venue: Venue {
+        didSet {
+            audio.venue = venue
+            UserDefaults.standard.set(venue.rawValue, forKey: Keys.venue)
+        }
+    }
+
+    private enum Keys {
+        static let countIn = "countInBeats"
+        static let followsTempo = "followsTempo"
+        static let venue = "venue"
+    }
+
+    init() {
+        let defaults = UserDefaults.standard
+        countInBeats = defaults.object(forKey: Keys.countIn) as? Int ?? 2
+        followsTempo = defaults.object(forKey: Keys.followsTempo) as? Bool ?? true
+        venue = Venue(rawValue: defaults.string(forKey: Keys.venue) ?? "") ?? .concertHall
+        audio.venue = venue
+        let loaded = PieceLibrary.loadAll().filter { !$0.isPlaceholder }
+        pieces = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// 這個樂章裡 App 真的有音檔的片段。
+    func availableSegments(of movement: Movement) -> [Segment] {
+        movement.segments.filter { pieces[$0.pieceID] != nil }
+    }
+
+    func isAvailable(_ work: Work) -> Bool {
+        work.movements.contains { !availableSegments(of: $0).isEmpty }
+    }
+
+    /// 演出單位：曲目 json 有寫就用 json 的。
+    func performer(for program: Repertoire.Program) -> String? {
+        pieces[program.segment.pieceID]?.performer ?? program.work.performer
+    }
+
+    /// 先把曲目載進播放器（已經載好就不動）。
+    func prepare(pieceID: String) {
+        guard let piece = pieces[pieceID], audio.piece?.id != piece.id else { return }
+        audio.load(piece)
+    }
+}

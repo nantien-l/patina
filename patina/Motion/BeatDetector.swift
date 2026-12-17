@@ -1,0 +1,205 @@
+import Foundation
+import Combine
+#if os(iOS)
+import CoreMotion
+#endif
+
+/// 偵測到的一拍。
+nonisolated struct ConductorBeat: Equatable, Sendable {
+    /// 拍點發生的真實時間（和 `AudioManager.now()` 同一個時鐘，單位秒）。
+    var time: Double
+    /// 這一下有多用力（g），之後可以拿來控制音量。
+    var strength: Double
+    /// 是不是用點擊 / 鍵盤模擬的。
+    var isSimulated: Bool
+}
+
+/// 揮拍偵測：把手機當指揮棒，找出每一下「打到底」的瞬間。
+///
+/// 原理：
+/// 指揮往下揮時，手先往下加速，到了拍點突然煞住、反彈往上。
+/// 這個「煞住」在加速度上是一個很尖的「往上」的峰值。
+/// 我們只看垂直方向（沿著地心引力）的加速度，等它往上超過門檻，
+/// 找到最高點，那一刻就是拍點。
+///
+/// 防止重複計算的三道關卡：
+/// 1. 手必須「正在往下移動」夠快才算（把加速度累加成速度來判斷）。
+///    單純抬手、或打到底後的反彈抖動，手都不是在往下衝，所以不算。
+/// 2. 算到一拍之後，速度歸零重新累積，反彈不會被當成下一拍。
+/// 3. 兩拍之間至少隔 `minimumInterval` 秒，而且不能短於上一個拍距的一半。
+final class BeatDetector: ObservableObject {
+    /// 每偵測到一拍就呼叫。
+    var onBeat: ((ConductorBeat) -> Void)?
+
+    @Published private(set) var isRunning = false
+    @Published private(set) var lastBeat: ConductorBeat?
+    @Published private(set) var beatCount = 0
+    /// 這台裝置有沒有動作感測器（模擬器沒有）。
+    let isMotionAvailable: Bool
+
+    /// 門檻（g）：往上的加速度超過多少才算一拍。數字越小越敏感。
+    /// 調整後會記住，揮拍測試頁調好的數值，指揮台也會用。
+    @Published var threshold: Double = UserDefaults.standard.object(forKey: "beatThreshold") as? Double ?? 0.2 {
+        didSet { UserDefaults.standard.set(threshold, forKey: "beatThreshold") }
+    }
+    /// 兩拍最短間隔（秒）。0.25 秒 = 每分鐘最多 240 拍。
+    @Published var minimumInterval: Double = UserDefaults.standard.object(forKey: "beatMinimumInterval") as? Double ?? 0.3 {
+        didSet { UserDefaults.standard.set(minimumInterval, forKey: "beatMinimumInterval") }
+    }
+
+    /// 最近約 2 秒的垂直加速度（往上為正），畫波形用。
+    private(set) var recentSignal: [SignalSample] = []
+    nonisolated struct SignalSample: Sendable {
+        var time: Double
+        var value: Double
+    }
+
+    // 峰值追蹤
+    private var filtered = 0.0
+    private var inPeak = false
+    private var peakValue = 0.0
+    private var peakTime = 0.0
+    private var lastBeatTime = -Double.infinity
+    /// 手往下的速度（公尺/秒，估計值），由加速度累加而來。
+    private var downVelocity = 0.0
+    /// 最近一小段時間內往下速度的最大值（慢慢衰減）。
+    private var recentDownSpeed = 0.0
+    private var lastSampleTime: Double?
+    /// 手往下的速度至少要這麼快，煞住時才算一拍。
+    private let minimumDownSpeed = 0.15
+    /// 最近幾拍的時間（畫圖、算速度用）。
+    private(set) var beatTimes: [Double] = []
+
+    #if os(iOS)
+    private let motion = CMMotionManager()
+    #endif
+
+    init() {
+        #if os(iOS)
+        isMotionAvailable = motion.isDeviceMotionAvailable
+        #else
+        isMotionAvailable = false
+        #endif
+    }
+
+    // MARK: - 開始 / 停止
+
+    func start() {
+        guard !isRunning else { return }
+        resetPeak()
+        isRunning = true
+        #if os(iOS)
+        guard motion.isDeviceMotionAvailable else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 100 // 每秒 100 次
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let data, let self else { return }
+            // userAcceleration：去掉地心引力後，手造成的加速度。
+            // gravity：地心引力的方向（指向地面）。
+            // 兩者做內積 = 手「往地面方向」的加速度；取負號變成「往上」為正。
+            let a = data.userAcceleration
+            let g = data.gravity
+            let gLength = max((g.x * g.x + g.y * g.y + g.z * g.z).squareRoot(), 0.0001)
+            let up = -(a.x * g.x + a.y * g.y + a.z * g.z) / gLength
+            let time = data.timestamp
+            // 資料是送到主執行緒（.main）的，所以可以直接交給主執行緒上的偵測邏輯。
+            MainActor.assumeIsolated { self.process(up: up, time: time) }
+        }
+        #endif
+    }
+
+    func stop() {
+        #if os(iOS)
+        motion.stopDeviceMotionUpdates()
+        #endif
+        isRunning = false
+        resetPeak()
+    }
+
+    /// 模擬一拍（模擬器、或沒有感測器時用點擊 / 空白鍵）。
+    func simulateBeat(at time: Double = AudioManager.now()) {
+        guard time - lastBeatTime >= currentRefractory else { return }
+        emit(ConductorBeat(time: time, strength: 1, isSimulated: true))
+    }
+
+    // MARK: - 拍點判斷
+
+    /// 處理一筆感測資料。time 是感測器量到的時間（開機後秒數，和 AudioManager.now() 同一個時鐘）。
+    func process(up raw: Double, time: Double) {
+        let dt = lastSampleTime.map { min(max(time - $0, 0), 0.05) } ?? 0.01
+        lastSampleTime = time
+
+        // 簡單低通濾波：把手抖的細碎雜訊抹平一點，但不能太平，不然拍點會變慢。
+        filtered += 0.5 * (raw - filtered)
+        record(filtered, at: time)
+
+        // 加速度累加成速度（往下為正）。加一點「漏水」讓誤差不會越積越大。
+        downVelocity += -filtered * 9.81 * dt
+        downVelocity *= exp(-dt / 0.6)
+        recentDownSpeed = max(downVelocity, recentDownSpeed - 1.5 * dt)
+
+        if !inPeak {
+            if filtered > threshold,
+               recentDownSpeed > minimumDownSpeed,
+               time - lastBeatTime >= currentRefractory {
+                inPeak = true
+                peakValue = filtered
+                peakTime = time
+            }
+        } else if filtered > peakValue {
+            // 還在往上爬，更新最高點
+            peakValue = filtered
+            peakTime = time
+        } else if filtered < peakValue * 0.6 || time - peakTime > 0.08 {
+            // 已經過了最高點：拍點就是最高點那一刻（不是現在），時間才準。
+            inPeak = false
+            downVelocity = 0
+            recentDownSpeed = 0
+            emit(ConductorBeat(time: peakTime, strength: peakValue, isSimulated: false))
+        }
+    }
+
+    /// 這一刻距離上一拍至少要隔多久：固定下限，以及上一個拍距的一半（取較長者）。
+    private var currentRefractory: Double {
+        guard beatTimes.count >= 2 else { return minimumInterval }
+        let last = beatTimes[beatTimes.count - 1] - beatTimes[beatTimes.count - 2]
+        return last < 2 ? max(minimumInterval, last * 0.5) : minimumInterval
+    }
+
+    private func emit(_ beat: ConductorBeat) {
+        lastBeatTime = beat.time
+        beatTimes.append(beat.time)
+        if beatTimes.count > 8 { beatTimes.removeFirst() }
+        lastBeat = beat
+        beatCount += 1
+        onBeat?(beat)
+    }
+
+    private func record(_ value: Double, at time: Double) {
+        recentSignal.append(SignalSample(time: time, value: value))
+        if let first = recentSignal.first, time - first.time > 2.2 {
+            recentSignal.removeFirst(min(20, recentSignal.count))
+        }
+    }
+
+    private func resetPeak() {
+        filtered = 0
+        inPeak = false
+        peakValue = 0
+        lastBeatTime = -Double.infinity
+        downVelocity = 0
+        recentDownSpeed = 0
+        lastSampleTime = nil
+        beatTimes.removeAll()
+        recentSignal.removeAll()
+    }
+
+    // MARK: - 方便的數字
+
+    /// 最近兩拍的間隔換算成每分鐘幾拍；隔太久（超過 2 秒）就不算。第 4 步變速會再做平滑。
+    var recentBPM: Double? {
+        guard beatTimes.count >= 2 else { return nil }
+        let gap = beatTimes[beatTimes.count - 1] - beatTimes[beatTimes.count - 2]
+        guard gap > 0, gap < 2 else { return nil }
+        return 60 / gap
+    }
+}

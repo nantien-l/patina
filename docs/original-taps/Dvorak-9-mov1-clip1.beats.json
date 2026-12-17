@@ -1,0 +1,26 @@
+{
+  "audioFile" : "Dvorak-9-mov1-clip1.m4a",
+  "beatMap" : {
+    "beats" : [
+      3.285,
+      7.119,
+      11.004,
+      14.772,
+      19.124,
+      23.091,
+      26.893,
+      30.828,
+      34.745,
+      38.114,
+      41.298,
+      44.632,
+      47.917,
+      52.202
+    ],
+    "beatsPerBar" : 4,
+    "firstDownbeat" : 0
+  },
+  "composer" : "—",
+  "id" : "Dvorak-9-mov1-clip1",
+  "title" : "Dvorak-9-mov1-clip1"
+}

@@ -1,0 +1,367 @@
+import Foundation
+import AVFoundation
+import Combine
+
+/// 播放器：負責播音檔、變速不變調，並且知道「現在播到第幾拍」。
+///
+/// 訊號流向：
+///   樂團音檔 player ─┐
+///                    ├─ bus（混音）─ timePitch（變速不變調）─ reverb（場地殘響）─ 喇叭
+///   拍點提示音 click ─┘
+///
+/// 提示音和音樂一起經過變速器，所以不管打快打慢，提示音都會剛好落在錄音的拍點上，
+/// 拿來檢查拍點地圖標得準不準。
+///
+/// 「時間」有兩種，別搞混：
+/// - 錄音時間（source time）：音檔裡的第幾秒，拍點地圖用的就是這個。
+/// - 真實時間（host time）：手機時鐘的第幾秒，手勢、排程用的是這個。
+/// 速度 1.0 時兩者一樣快；速度 1.2 時，真實時間每過 1 秒，錄音前進 1.2 秒。
+final class AudioManager: ObservableObject {
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private let clickPlayer = AVAudioPlayerNode()
+    /// 立即發聲的「嗒」，測試揮拍用；不經過變速器，按下就響。
+    private let tickPlayer = AVAudioPlayerNode()
+    private let bus = AVAudioMixerNode()
+    private let timePitch = AVAudioUnitTimePitch()
+    /// 場地殘響（音樂廳、教堂）。
+    private let reverb = AVAudioUnitReverb()
+
+    @Published private(set) var piece: Piece?
+    @Published private(set) var isPlaying = false
+    /// 暫停（收拍）時停在第幾拍；續奏會從下一個整數拍接回去。
+    @Published private(set) var pausedAtBeat: Double?
+    @Published private(set) var lastError: String?
+
+    /// 播放速度（0.5–2.0），1.0 = 錄音原速。變速時音高不變。
+    @Published var playbackRate: Float = 1.0 {
+        didSet {
+            // 換速度前先記下「此刻錄音播到哪」，之後的位置從這裡用新速度往後算。
+            if isPlaying {
+                let now = Self.now()
+                anchorSource += (now - anchorHost) * Double(oldValue)
+                anchorHost = now
+            }
+            timePitch.rate = playbackRate
+        }
+    }
+
+    /// 是否聽得到拍點提示音（滴答聲）。
+    @Published var clicksEnabled = false {
+        didSet { clickPlayer.volume = clicksEnabled ? 1 : 0 }
+    }
+
+    /// 演出場地，決定殘響。
+    @Published var venue: Venue = .concertHall {
+        didSet { applyVenue() }
+    }
+
+    /// 手動延遲補償（秒）。藍牙耳機延遲很大，可以用這個微調。
+    @Published var latencyAdjustment: Double = 0
+
+    private var file: AVAudioFile?
+    private var sampleRate: Double = 44_100
+    private var playToken = 0
+    private var clickSounds: (downbeat: AVAudioPCMBuffer, beat: AVAudioPCMBuffer)?
+
+    // 播放時鐘：在真實時間 anchorHost 那一刻，錄音正被「送出」到 anchorSource 秒。
+    private var anchorHost: Double = 0
+    private var anchorSource: Double = 0
+
+    var beatMap: BeatMap? { piece?.beatMap }
+    var duration: Double { file.map { Double($0.length) / sampleRate } ?? 0 }
+
+    init() {
+        configureAudioSession()
+        engine.attach(player)
+        engine.attach(clickPlayer)
+        engine.attach(tickPlayer)
+        engine.attach(bus)
+        engine.attach(timePitch)
+        engine.attach(reverb)
+        applyVenue()
+        clickPlayer.volume = 0
+        clickSounds = Self.makeClickSounds(sampleRate: sampleRate)
+        rebuildGraph(sampleRate: sampleRate, fileFormat: nil)
+    }
+
+    // MARK: - 載入曲目
+
+    func load(_ newPiece: Piece) {
+        stop()
+        pausedAtBeat = nil
+        piece = newPiece
+        guard let url = newPiece.audioURL else {
+            file = nil
+            lastError = "找不到音檔 \(newPiece.audioFile)"
+            return
+        }
+        do {
+            let f = try AVAudioFile(forReading: url)
+            file = f
+            sampleRate = f.processingFormat.sampleRate
+            rebuildGraph(sampleRate: sampleRate, fileFormat: f.processingFormat)
+            clickSounds = Self.makeClickSounds(sampleRate: sampleRate)
+            lastError = nil
+        } catch {
+            file = nil
+            lastError = "讀取音檔失敗：\(error.localizedDescription)"
+        }
+    }
+
+    /// 換掉目前曲目的拍點地圖（拍點標記工具試聽用），音檔不變。
+    func replaceBeatMap(_ map: BeatMap) {
+        stop()
+        piece?.beatMap = map
+    }
+
+    // MARK: - 時間換算
+
+    /// 真實時間（秒）。和 AVAudioTime 的 host time 同一個時鐘，手勢偵測也應該用它。
+    nonisolated static func now() -> Double {
+        AVAudioTime.seconds(forHostTime: mach_absolute_time())
+    }
+
+    /// 聲音從「送出」到「真的從喇叭出來」要多久（秒，真實時間）。
+    var outputLatency: Double {
+        engine.outputNode.presentationLatency + timePitch.auAudioUnit.latency + reverb.auAudioUnit.latency
+            + latencyAdjustment
+    }
+
+    /// 在真實時間 host 那一刻，錄音被送出到第幾秒。
+    private func renderedSourceTime(atHost host: Double) -> Double {
+        anchorSource + (host - anchorHost) * Double(playbackRate)
+    }
+
+    /// 此刻耳朵聽到的是錄音的第幾秒（沒在播放時為 nil）。
+    var audibleSourceTime: Double? {
+        guard isPlaying else { return nil }
+        return renderedSourceTime(atHost: Self.now() - outputLatency)
+    }
+
+    /// 此刻耳朵聽到的是第幾拍（有小數，例如 4.5 = 第 4 拍和第 5 拍正中間）。
+    var currentBeat: Double? {
+        guard let t = audibleSourceTime, let map = beatMap else { return nil }
+        return map.beat(atTime: t)
+    }
+
+    /// 在真實時間 host 那一刻，耳朵聽到的是第幾拍（用來比對指揮和樂團差多少）。
+    func audibleBeat(atHost host: Double) -> Double? {
+        guard isPlaying, let map = beatMap else { return nil }
+        return map.beat(atTime: renderedSourceTime(atHost: host - outputLatency))
+    }
+
+    /// 照目前速度，第 beat 拍會在真實時間哪一刻被聽到。之後「預測下一拍」會用到。
+    func hostTime(whenBeatSounds beat: Double) -> Double? {
+        guard isPlaying, let map = beatMap else { return nil }
+        let source = map.time(atBeat: beat)
+        return anchorHost + (source - anchorSource) / Double(playbackRate) + outputLatency
+    }
+
+    /// 錄音在目前位置原本的速度（BPM）。
+    var recordedBPM: Double? {
+        guard let map = beatMap else { return nil }
+        return map.recordedBPM(atBeat: currentBeat ?? pausedAtBeat ?? 0)
+    }
+
+    /// 把速度設成「目前位置聽起來是 bpm」：速度倍率 = 目標 BPM ÷ 錄音原本的 BPM。
+    func setTempo(bpm: Double) {
+        guard let recorded = recordedBPM, recorded > 0 else { return }
+        playbackRate = Float(min(max(bpm / recorded, 0.5), 2.0))
+    }
+
+    // MARK: - 播放
+
+    /// 從第 beat 拍開始播。
+    /// - soundingAt: 希望這一拍「被聽到」的真實時間（`AudioManager.now()` 的時鐘）。
+    ///   nil 代表盡快開始。起奏時傳入預測的下拍時刻，音樂就會剛好在那一刻進來。
+    /// - preRoll: 從拍點前多少秒開始播（錄音秒數），避免切掉樂器起音的瞬間。
+    ///   省略時自動決定：從第一拍開始且有弱起音（pickupStart）就先播弱起，其他情況 0.04 秒。
+    func play(fromBeat beat: Double, soundingAt target: Double? = nil, preRoll: Double? = nil) {
+        guard let map = beatMap else { return }
+        let time = map.time(atBeat: beat)
+        var lead = preRoll ?? 0.04
+        if preRoll == nil, beat < 0.5, let pickup = map.pickupStart {
+            lead = max(lead, time - pickup)
+        }
+        play(fromSourceTime: time, soundingAt: target, preRoll: lead)
+    }
+
+    /// 從錄音的第 time 秒開始播（拍點標記工具用，因為那時還沒有拍點）。
+    func play(fromSourceTime time: Double, soundingAt target: Double? = nil, preRoll: Double = 0) {
+        guard let file else { return }
+        stopNodes()
+        if !engine.isRunning { startEngine() }
+
+        let rate = Double(playbackRate)
+        let earliest = Self.now() + 0.03 // 排程至少要留一點點準備時間
+        var startTime = max(0, time - preRoll)
+        var renderAt = earliest
+        if let target {
+            // 目標時刻往回推：扣掉喇叭延遲，再扣掉 preRoll 那一小段要播多久。
+            renderAt = target - outputLatency - (time - startTime) / rate
+            if renderAt < earliest {
+                // 來不及了：寧可從錄音稍後的位置切進去，也要讓拍點準時。
+                startTime += (earliest - renderAt) * rate
+                renderAt = earliest
+            }
+        }
+
+        let startFrame = AVAudioFramePosition(startTime * sampleRate)
+        guard startFrame < file.length else { return }
+        let frameCount = AVAudioFrameCount(file.length - startFrame)
+
+        playToken += 1
+        let token = playToken
+        player.scheduleSegment(file, startingFrame: startFrame, frameCount: frameCount, at: nil,
+                               completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in self.segmentDidFinish(token: token) }
+        }
+        let segmentStart = Double(startFrame) / sampleRate
+        scheduleClicks(fromSourceTime: segmentStart)
+
+        let when = AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: renderAt))
+        player.play(at: when)
+        clickPlayer.play(at: when)
+
+        anchorHost = renderAt
+        anchorSource = segmentStart
+        pausedAtBeat = nil
+        isPlaying = true
+    }
+
+    /// 收拍：記下停在第幾拍，然後停止。
+    /// fade > 0 時先用這麼多秒淡出再停，聽起來像樂團收住，而不是被剪斷。
+    func pause(fade: Double = 0) {
+        guard isPlaying else { return }
+        guard fade > 0 else {
+            let beat = currentBeat
+            stop()
+            pausedAtBeat = beat
+            return
+        }
+        // 先記下淡出結束時會停在第幾拍，淡出途中如果又起奏，就能正確接回去。
+        if let t = audibleSourceTime, let map = beatMap {
+            pausedAtBeat = map.beat(atTime: t + fade * Double(playbackRate))
+        }
+        let token = playToken
+        let mixer = engine.mainMixerNode
+        Task { @MainActor in
+            let steps = 12
+            for i in 1...steps {
+                try? await Task.sleep(for: .seconds(fade / Double(steps)))
+                guard token == self.playToken else { mixer.outputVolume = 1; return } // 中途被重新播放
+                mixer.outputVolume = Float(1 - Double(i) / Double(steps))
+            }
+            self.stop()
+            mixer.outputVolume = 1
+        }
+    }
+
+    /// 續奏：從停下位置的下一拍接回去。
+    func resume(soundingAt target: Double? = nil) {
+        guard let paused = pausedAtBeat else { return }
+        play(fromBeat: (paused - 0.05).rounded(.up), soundingAt: target)
+    }
+
+    func stop() {
+        stopNodes()
+        isPlaying = false
+    }
+
+    /// 停止並忘掉停在哪裡，下次從頭（或指定的拍）開始。
+    func resetPosition() {
+        stop()
+        pausedAtBeat = nil
+    }
+
+    private func stopNodes() {
+        playToken += 1 // 讓被中斷的那段的「播完了」通知失效
+        player.stop()
+        clickPlayer.stop()
+    }
+
+    private func segmentDidFinish(token: Int) {
+        guard token == playToken else { return }
+        stop()
+    }
+
+    // MARK: - 拍點提示音
+
+    /// 馬上發出一聲「嗒」（揮拍測試時確認有偵測到）。
+    func playTick() {
+        guard let sound = clickSounds?.downbeat else { return }
+        if !engine.isRunning { startEngine() }
+        tickPlayer.scheduleBuffer(sound, at: nil, options: .interrupts, completionHandler: nil)
+        if !tickPlayer.isPlaying { tickPlayer.play() }
+    }
+
+    private func scheduleClicks(fromSourceTime start: Double) {
+        guard let map = beatMap, let sounds = clickSounds else { return }
+        for (index, t) in map.beats.enumerated() where t >= start {
+            let frame = AVAudioFramePosition((t - start) * sampleRate)
+            let sound = map.isDownbeat(index) ? sounds.downbeat : sounds.beat
+            clickPlayer.scheduleBuffer(sound, at: AVAudioTime(sampleTime: frame, atRate: sampleRate),
+                                       options: [], completionHandler: nil)
+        }
+    }
+
+    /// 做兩種短促的「嗶」：小節第一拍高一點。
+    private static func makeClickSounds(sampleRate: Double) -> (downbeat: AVAudioPCMBuffer, beat: AVAudioPCMBuffer)? {
+        func click(_ frequency: Double) -> AVAudioPCMBuffer? {
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return nil }
+            let length = AVAudioFrameCount(sampleRate * 0.04)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: length),
+                  let samples = buffer.floatChannelData?[0] else { return nil }
+            buffer.frameLength = length
+            for i in 0..<Int(length) {
+                let t = Double(i) / sampleRate
+                samples[i] = Float(sin(2 * .pi * frequency * t) * exp(-t * 90) * 0.7)
+            }
+            return buffer
+        }
+        guard let high = click(1760), let low = click(1175) else { return nil }
+        return (downbeat: high, beat: low)
+    }
+
+    // MARK: - 音訊引擎
+
+    private func rebuildGraph(sampleRate: Double, fileFormat: AVAudioFormat?) {
+        if engine.isRunning { engine.stop() }
+        guard let stereo = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
+              let mono = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
+        engine.connect(player, to: bus, fromBus: 0, toBus: 0, format: fileFormat ?? stereo)
+        engine.connect(clickPlayer, to: bus, fromBus: 0, toBus: 1, format: mono)
+        engine.connect(bus, to: timePitch, format: stereo)
+        engine.connect(timePitch, to: reverb, format: stereo)
+        engine.connect(reverb, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereo)
+        engine.connect(tickPlayer, to: engine.mainMixerNode, fromBus: 0, toBus: 1, format: mono)
+        timePitch.rate = playbackRate
+        startEngine()
+    }
+
+    private func applyVenue() {
+        reverb.loadFactoryPreset(venue.reverbPreset)
+        reverb.wetDryMix = venue.wetDryMix
+    }
+
+    private func startEngine() {
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            lastError = "音訊引擎啟動失敗：\(error.localizedDescription)"
+        }
+    }
+
+    private func configureAudioSession() {
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        // 緩衝區小一點，延遲就小一點（揮下去到聲音出來的時間差）。
+        try? session.setPreferredIOBufferDuration(0.005)
+        try? session.setActive(true)
+        #endif
+    }
+}

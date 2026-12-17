@@ -1,0 +1,223 @@
+import SwiftUI
+
+/// 首頁／選曲：像音樂會的節目單。
+struct HomeView: View {
+    @EnvironmentObject private var app: AppModel
+    let zoom: Namespace.ID
+
+    @State private var showsSettings = false
+    /// 展開中的樂章（有好幾段的樂章點一下會展開）。
+    @State private var expandedMovement: String?
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var featured: [Work] { Repertoire.works.filter { app.isAvailable($0) } }
+    private var upcoming: [Work] { Repertoire.works.filter { !app.isAvailable($0) } }
+    private var isRegular: Bool { horizontalSizeClass == .regular }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                topBar
+                heading
+                if featured.isEmpty {
+                    emptyNote
+                } else {
+                    LazyVGrid(columns: columns(isRegular ? 2 : 1), alignment: .leading, spacing: 16) {
+                        ForEach(featured) { work in
+                            workCard(work)
+                        }
+                    }
+                }
+                if !upcoming.isEmpty {
+                    LazyVGrid(columns: columns(isRegular ? 4 : 2), alignment: .leading, spacing: 12) {
+                        ForEach(upcoming) { work in
+                            upcomingCard(work)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 40)
+            .frame(maxWidth: 860)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .background(EbonyBackground())
+        .hiddenNavigationBar()
+        .sheet(isPresented: $showsSettings) {
+            SettingsView(showsDeveloper: true)
+        }
+    }
+
+    private func columns(_ count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: count)
+    }
+
+    // MARK: - 上方
+
+    private var topBar: some View {
+        HStack {
+            Text("Upbeat").smallCapsLabel(size: 11, color: Palette.gold)
+            Spacer()
+            Button {
+                showsSettings = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+            }
+            .buttonStyle(GlassCircleStyle())
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Repertoire")
+                .font(.pingFang(size: 32, weight: .light, relativeTo: .largeTitle))
+                .tracking(1.9)
+                .foregroundStyle(Palette.horsehair)
+                .accessibilityAddTraits(.isHeader)
+            Text(featured.first?.performer ?? Repertoire.ntuso)
+                .font(.footnote)
+                .foregroundStyle(Palette.oldIvory)
+        }
+    }
+
+    private var emptyNote: some View {
+        Text("No Works")
+            .font(.footnote)
+            .foregroundStyle(Palette.oldIvory)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    // MARK: - 作品卡
+
+    private func workCard(_ work: Work) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WindingStrip(winding: work.winding)
+                .frame(height: 10)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(work.composer).smallCapsLabel()
+                Text(work.title)
+                    .font(.pingFang(size: 44, weight: .light, relativeTo: .largeTitle))
+                    .tracking(1.8)
+                    .foregroundStyle(Palette.horsehair)
+                Text(work.catalogue)
+                    .font(.serif(.subheadline))
+                    .foregroundStyle(Palette.oldIvory)
+                VStack(spacing: 0) {
+                    let movements = work.movements.filter { !app.availableSegments(of: $0).isEmpty }
+                    ForEach(Array(movements.enumerated()), id: \.element.id) { index, movement in
+                        Hairline(color: index == 0 ? Palette.hairline : Palette.horsehair.opacity(0.1))
+                        movementRow(movement, in: work)
+                    }
+                }
+                .padding(.top, 14)
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 20)
+            .padding(.bottom, 6)
+        }
+        .background(work.cloth)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Palette.hairline))
+        .zoomSource(id: work.id, in: zoom)
+    }
+
+    @ViewBuilder
+    private func movementRow(_ movement: Movement, in work: Work) -> some View {
+        let segments = app.availableSegments(of: movement)
+        let key = "\(work.id)-\(movement.id)"
+        let isExpanded = expandedMovement == key
+
+        Button {
+            if segments.count == 1, let only = segments.first {
+                app.path.append(.hall(pieceID: only.pieceID))
+            } else {
+                withAnimation(.snappy) { expandedMovement = isExpanded ? nil : key }
+            }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(movement.numeral)
+                    .font(.serif(.body).italic())
+                    .foregroundStyle(Palette.gold)
+                    .frame(width: 30, alignment: .leading)
+                Text(movement.tempo)
+                    .font(.serif(.body))
+                    .foregroundStyle(Palette.horsehair)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if segments.count > 1 {
+                    Text("\(segments.count) segments")
+                        .font(.caption)
+                        .foregroundStyle(Palette.oldIvory)
+                }
+                Image(systemName: segments.count > 1 && isExpanded ? "chevron.up" : "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Palette.oldIvory.opacity(0.7))
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(movement.name), \(movement.tempo)")
+        
+        if isExpanded && segments.count > 1 {
+            VStack(spacing: 0) {
+                ForEach(segments) { segment in
+                    Button {
+                        app.path.append(.hall(pieceID: segment.pieceID))
+                    } label: {
+                        HStack {
+                            Text(segment.label ?? movement.name)
+                                .font(.pingFang(size: 15, relativeTo: .subheadline))
+                                .foregroundStyle(Palette.horsehair)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Palette.oldIvory.opacity(0.7))
+                        }
+                        .padding(.vertical, 10)
+                        .padding(.leading, 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(movement.name), \(segment.label ?? "")")
+                }
+            }
+            .padding(.bottom, 6)
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    // MARK: - 尚未收錄（調暗、不能點）
+
+    private func upcomingCard(_ work: Work) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WindingStrip(winding: work.winding)
+                .frame(height: 8)
+            VStack(alignment: .leading, spacing: 14) {
+                Text(work.composer).smallCapsLabel(size: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(work.title)
+                        .font(.pingFang(size: 28, weight: .light, relativeTo: .title))
+                        .tracking(1.1)
+                        .foregroundStyle(Palette.horsehair)
+                    Text(work.shortCatalogue)
+                        .font(.serif(.footnote))
+                        .foregroundStyle(Palette.oldIvory)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(work.cloth)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.hairline))
+        .opacity(0.5)
+        .accessibilityElement(children: .combine)
+    }
+}

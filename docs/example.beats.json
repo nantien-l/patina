@@ -1,0 +1,13 @@
+{
+  "id" : "eroica",
+  "title" : "第三號交響曲〈英雄〉第一樂章",
+  "composer" : "貝多芬",
+  "performer" : "國立臺灣大學交響樂團",
+  "performanceDate" : "2025-05-24",
+  "audioFile" : "eroica.m4a",
+  "beatMap" : {
+    "beatsPerBar" : 1,
+    "firstDownbeat" : 0,
+    "beats" : [0.512, 1.468, 2.431, 3.402, 4.359, 5.318]
+  }
+}
