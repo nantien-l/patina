@@ -181,7 +181,9 @@ final class BeatDetector: ObservableObject {
         let b = beatTimes[n - 2] - beatTimes[n - 3]
         let c = beatTimes[n - 3] - beatTimes[n - 4]
         guard max(a, b, c) < 2 else { return minimumInterval }
-        return max(minimumInterval, min(a, max(b, c)) * 0.5)
+        let pace = min(a, max(b, c))
+        // 揮得比 120 BPM 快時縮短保護期，不然超過 200 BPM 的拍子會被擋掉、看起來反而變慢。
+        return max(min(minimumInterval, max(0.2, pace * 0.6)), pace * 0.5)
     }
 
     private func emit(_ beat: ConductorBeat) {

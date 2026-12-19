@@ -50,14 +50,12 @@ final class Conductor: ObservableObject {
     let detector = BeatDetector()
 
     private var countIn: [Double] = []
-    /// 你一下幾秒（平滑後的估計）。
-    private var gapEstimate: Double?
+    /// 你的速度和樂團的倍率；起奏時建立，收拍後留著給續奏用。
+    private var follower: TempoFollower?
     /// 上一下指揮拍的時間。
     private var previousBeatTime: Double?
     /// 收拍時停在第幾拍，續奏從這裡接。
     private var heldBeat: Double?
-    /// 目前的播放倍率。
-    private var baseRate: Double = 1
     private var cancellables: Set<AnyCancellable> = []
 
     // 演出紀錄
@@ -196,10 +194,11 @@ final class Conductor: ObservableObject {
             subdivision = resolveSubdivision(map: map, recordedGap: recordedGap, measuredGap: measuredGap)
         }
         let k = Double(subdivision)
-        let userGap = measuredGap ?? (resuming ? gapEstimate : nil) ?? recordedGap / k
+        let userGap = measuredGap ?? (resuming ? follower?.gap : nil) ?? recordedGap / k
 
-        baseRate = min(max(recordedGap / (userGap * k), 0.5), 2.0)
-        audio.playbackRate = Float(baseRate)
+        let entryFollower = TempoFollower(gap: userGap, rate: recordedGap / (userGap * k))
+        follower = entryFollower
+        audio.playbackRate = Float(entryFollower.rate)
 
         if let downbeat {
             audio.play(fromBeat: entryBeat)
@@ -215,7 +214,6 @@ final class Conductor: ObservableObject {
             segmentStart = entry
             phase = .scheduled(entry: entry)
         }
-        gapEstimate = userGap
         conductedBPM = 60 / userGap
         bpmSamples.append(60 / userGap)
         heldBeat = nil
@@ -234,49 +232,40 @@ final class Conductor: ObservableObject {
 
     // MARK: - 變速
 
-    /// 每揮一下，更新你的速度，並把樂團的速度往你靠過去。
-    /// 1. 速度：你一下幾秒（平滑過，不會因為一下手抖就暴衝）→ 換算成播放倍率。
-    ///    用的是錄音「在這個位置」原本的速度，所以錄音本身的快慢起伏會被抵銷。
-    /// 2. 對齊：你比樂團早，樂團暫時再快一點追上你；比較晚，就稍微等你。
+    /// 每揮一下，更新你的速度，並把樂團的速度往你靠過去（算式在 `TempoFollower`）。
+    /// 用的是錄音「在這個位置」原本的速度，所以錄音本身的快慢起伏會被抵銷。
     private func followTempo(at time: Double) {
-        guard let previous = previousBeatTime, let estimate = gapEstimate,
+        guard let previous = previousBeatTime, var next = follower,
               let map = audio.beatMap, let heard = audio.audibleBeat(atHost: time) else {
             previousBeatTime = time
             return
         }
         previousBeatTime = time
 
-        // 這一下和上一下的間隔；漏抓一下時間隔會變兩倍，除以二還原。
-        var gap = time - previous
-        if gap > estimate * 1.6 && gap < estimate * 2.4 { gap /= 2 }
-        guard gap > estimate * 0.6 && gap < estimate * 1.6 else { return } // 太離譜的不採用
-
-        // 平滑：新的速度只採用 40%。
-        let smoothed = estimate + 0.4 * (gap - estimate)
-        gapEstimate = smoothed
-        conductedBPM = 60 / smoothed
-        bpmSamples.append(60 / smoothed)
-
-        guard followsTempo else { return }
-        let k = Double(subdivision)
-        let recordedGap = 60 / map.recordedBPM(atBeat: heard)
-        var target = recordedGap / (smoothed * k)
-        if let offset = lastOffset {
-            target *= min(max(1 - 0.3 * offset / smoothed, 0.85), 1.15)
+        guard next.measure(gap: time - previous) else {
+            follower = next
+            return
         }
-        target = min(max(target, 0.5), 2.0)
+        conductedBPM = 60 / next.gap
+        bpmSamples.append(60 / next.gap)
 
-        // 往目標靠 60%，聽起來是「追上來」而不是「跳過去」。
-        baseRate += 0.6 * (target - baseRate)
-        audio.playbackRate = Float(baseRate)
+        if followsTempo {
+            let recordedGap = 60 / map.recordedBPM(atBeat: heard) / Double(subdivision)
+            next.follow(recordedGap: recordedGap, offset: lastOffset)
+            audio.playbackRate = Float(next.rate)
+        }
+        follower = next
     }
 
     /// 比較你這一下和樂團最近的拍點（含細分拍）差多少。
     private func measureOffset(at time: Double) {
         let k = Double(subdivision)
-        guard let heard = audio.audibleBeat(atHost: time),
+        guard let map = audio.beatMap, let heard = audio.audibleBeat(atHost: time),
               let orchestra = audio.hostTime(whenBeatSounds: (heard * k).rounded() / k) else { return }
-        lastOffset = time - orchestra
-        offsetSamples.append(time - orchestra)
+        let period = 60 / map.recordedBPM(atBeat: heard) / k / Double(audio.playbackRate)
+        let nearest = time - orchestra
+        let offset = follower?.resolveOffset(nearest, period: period) ?? nearest
+        lastOffset = offset
+        offsetSamples.append(offset)
     }
 }
