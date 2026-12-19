@@ -26,7 +26,7 @@ struct ClipsTests {
     }
 
     @Test func everySegmentOnTheProgrammeHasAClip() throws {
-        let ids = Set(try Self.pieces().map(\.id))
+        let ids = Set(try Self.pieces().map(\.id) + [ClickTrack.piece.id])
         for work in Repertoire.works {
             for segment in work.movements.flatMap(\.segments) {
                 #expect(ids.contains(segment.pieceID), "\(work.title): \(segment.pieceID)")

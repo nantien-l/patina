@@ -34,8 +34,10 @@ nonisolated struct Piece: Codable, Identifiable, Equatable, Sendable {
         self.isPlaceholder = isPlaceholder
     }
 
-    /// 在 App bundle 裡找這段曲目的音檔。
-    var audioURL: URL? { PieceLibrary.findResource(named: audioFile) }
+    /// 在 App bundle 裡找這段曲目的音檔；節拍器沒有附檔，用合成的。
+    var audioURL: URL? {
+        id == ClickTrack.piece.id ? ClickTrack.audioURL() : PieceLibrary.findResource(named: audioFile)
+    }
 
     /// 匯出成 JSON 文字（拍點標記工具用）。
     func jsonString() -> String {
@@ -46,7 +48,7 @@ nonisolated struct Piece: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// 從 App bundle 讀出所有曲目。
+/// 從 App bundle 讀出所有曲目，再加上合成的節拍器。
 nonisolated enum PieceLibrary {
     static let fileSuffix = ".beats.json"
 
@@ -68,6 +70,7 @@ nonisolated enum PieceLibrary {
                 print("⚠️ 讀不到 \(url.lastPathComponent)：\(error)")
             }
         }
+        pieces.append(ClickTrack.piece)
         // 還沒有拍點的音檔：用 120 BPM 的假地圖頂著，方便先播放、再用拍點標記工具標出真的拍點。
         let used = Set(pieces.map(\.audioFile))
         for url in allResourceURLs(bundle: bundle)

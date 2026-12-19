@@ -65,6 +65,15 @@ enum Repertoire {
         Work(id: "pathetique", composer: "Tchaikovsky", title: "Pathétique",
              catalogue: "Symphony No. 6 in B minor, Op. 74", shortCatalogue: "No. 6 · Op. 74",
              winding: .pathetique, cloth: Palette.oxblood, performer: ntuso, movements: []),
+        // 節拍器：沒有音樂，測試變速用；流程和樂曲完全一樣。
+        Work(id: "tempotest", composer: "Metronome", title: "Tempo Beat Test",
+             catalogue: "Click track in 4/4, no music", shortCatalogue: "4/4 · 100 BPM",
+             winding: .eroica, cloth: Palette.frog, performer: "Metronome",
+             movements: [
+                Movement(numeral: "4/4", tempo: "100 BPM", name: "Metronome", segments: [
+                    Segment(pieceID: ClickTrack.piece.id, label: nil),
+                ]),
+             ]),
     ]
 
     /// 一次演出：哪部作品、哪個樂章、哪一段。
