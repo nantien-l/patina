@@ -154,22 +154,21 @@ private struct VenueCard: View {
     let isSelected: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .center, spacing: 16) {
             VenueSketch(venue: venue, ink: isSelected ? Palette.nickel : Palette.horsehair.opacity(0.85))
                 .aspectRatio(266 / 230, contentMode: .fit)
                 .frame(maxWidth: .infinity)
-            HStack(alignment: .firstTextBaseline) {
-                Text(venue.name)
-                    .font(.pingFang(size: 24, relativeTo: .title2))
-                    .tracking(1.4)
-                    .foregroundStyle(Palette.horsehair)
-                Spacer()
-                Text(venue.latinName)
-                    .font(.serif(.body).italic())
-                    .foregroundStyle(isSelected ? Palette.gold : Palette.oldIvory)
-            }
+            Text(venue.name)
+                .font(.pingFang(size: 24, weight: .light, relativeTo: .title2))
+                .tracking(1.0)
+                .foregroundStyle(Palette.horsehair)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(22)
+        .padding(.horizontal, 22)
+        .padding(.top, 18)
+        .padding(.bottom, 24)
         .background {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(isSelected
@@ -182,7 +181,8 @@ private struct VenueCard: View {
                 .strokeBorder(isSelected ? Palette.nickel.opacity(0.5) : Palette.hairline, lineWidth: 1)
         )
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(venue.name))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
@@ -207,7 +207,7 @@ private struct VenueSketch: View {
                              with: .color(Palette.pearl))
             }
         }
-        .accessibilityLabel(venue == .concertHall ? "Concert Hall sketch" : "Cathedral sketch")
+        .accessibilityHidden(true)
     }
 
     private struct Line {
@@ -304,3 +304,30 @@ private struct VenueSketch: View {
         return result
     }
 }
+
+#if DEBUG
+#Preview("場地卡・標準") {
+    ScrollView {
+        VStack(spacing: 20) {
+            VenueCard(venue: .concertHall, isSelected: true)
+                .frame(width: 280)
+            VenueCard(venue: .cathedral, isSelected: false)
+                .frame(width: 280)
+        }
+        .padding()
+    }
+}
+
+#Preview("場地卡・放大") {
+    ScrollView {
+        VStack(spacing: 20) {
+            VenueCard(venue: .concertHall, isSelected: true)
+                .frame(width: 280)
+            VenueCard(venue: .cathedral, isSelected: false)
+                .frame(width: 280)
+        }
+        .padding()
+    }
+    .environment(\.dynamicTypeSize, .accessibility1)
+}
+#endif
