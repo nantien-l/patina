@@ -44,6 +44,9 @@ final class AppModel: ObservableObject {
         audio.venue = venue
         let loaded = PieceLibrary.loadAll().filter { !$0.isPlaceholder }
         pieces = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        #if DEBUG
+        path = DebugScreen.current?.path ?? []
+        #endif
     }
 
     /// 這個樂章裡 App 真的有音檔的片段。

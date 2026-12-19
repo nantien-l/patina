@@ -48,6 +48,9 @@ struct HomeView: View {
         .sheet(isPresented: $showsSettings) {
             SettingsView(showsDeveloper: true)
         }
+        #if DEBUG
+        .onAppear { if DebugScreen.current == .settings { showsSettings = true } }
+        #endif
     }
 
     private func columns(_ count: Int) -> [GridItem] {

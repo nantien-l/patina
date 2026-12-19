@@ -7,6 +7,22 @@ struct ContentView: View {
     @Namespace private var zoom
 
     var body: some View {
+        #if DEBUG
+        if DebugScreen.current == .finale {
+            FinaleView(record: PerformanceRecord(averageBPM: 132, averageOffset: 0.04, duration: 83),
+                       workTitle: "New World", movementTitle: "4th Movement",
+                       performer: Repertoire.ntuso, onAgain: {}, onChangePiece: {})
+                .background(EbonyBackground())
+                .preferredColorScheme(.dark)
+        } else {
+            main
+        }
+        #else
+        main
+        #endif
+    }
+
+    private var main: some View {
         NavigationStack(path: $app.path) {
             HomeView(zoom: zoom)
                 .navigationDestination(for: Route.self) { route in
