@@ -44,8 +44,8 @@ nonisolated struct TempoFollower: Sendable {
     /// 用這一下和上一下的間隔更新你的速度；回傳 false 代表這個間隔先不採用。
     mutating func measure(gap measured: Double) -> Bool {
         jumped = false
-        // 停下來很久才又揮：只當作新的起點。
-        guard measured < 2.5 else {
+        // 停下來很久才又揮：只當作新的起點。本來就揮得很慢（例如 Largo）時，上限跟著放寬。
+        guard measured < max(2.5, gap * 1.6) else {
             doubtful = nil
             return false
         }

@@ -79,6 +79,48 @@ struct TempoFollowerTests {
         #expect(abs(tempos.last! - 120) < 4, "\(tempos)")
     }
 
+    /// App 裡真的樂曲：速度會浮動，而且地圖一拍要揮好幾下，規則要和節拍器一樣。
+    @Test func realPiecesFollowTheSameWay() throws {
+        for piece in try ClipsTests.pieces() {
+            let map = piece.beatMap
+            let first = 60 / map.recordedBPM(atBeat: 0)
+            // 和起奏一樣：沒指定就挑一下約 0.7 秒的揮法。
+            let swings = Double(map.swingsPerBeat ?? min(max(Int((first / 0.7).rounded()), 1), 4))
+            let natural = first / swings
+            var follower = TempoFollower(gap: natural, rate: 1)
+            var source = map.beats[0]
+
+            // (你的速度是原速的幾倍, 揮幾下, 第幾下之後要跟上)
+            for (speed, count, settled) in [(1.0, 6, 0), (1.8, 8, 3), (0.7, 8, 2)] {
+                let gap = natural / speed
+                for i in 1...count {
+                    source += gap * follower.rate
+                    let beat = map.beat(atTime: source)
+                    let recordedGap = 60 / map.recordedBPM(atBeat: beat) / swings
+                    let nearest = map.time(atBeat: (beat * swings).rounded() / swings)
+                    let offset = follower.resolveOffset((source - nearest) / follower.rate,
+                                                        period: recordedGap / follower.rate)
+                    if follower.measure(gap: gap) { follower.follow(recordedGap: recordedGap, offset: offset) }
+                    let heard = follower.rate / recordedGap * gap // 1 = 和你一樣快
+                    if i >= settled { #expect(abs(heard - 1) < 0.16, "\(piece.id) ×\(speed) 第 \(i) 下") }
+                }
+            }
+        }
+    }
+
+    @Test func verySlowSwingsAreStillFollowed() {
+        // Largo：一下將近 3 秒也要跟，不能當成停下來。
+        var follower = TempoFollower(gap: 1.5, rate: 1)
+        for gap in [1.7, 2.0, 2.4, 2.8, 2.8, 2.8, 2.8, 2.8] where follower.measure(gap: gap) {
+            follower.follow(recordedGap: 1.5, offset: nil)
+        }
+        #expect(abs(follower.gap - 2.8) < 0.1)
+        let settled = follower.gap
+        let accepted = follower.measure(gap: 6) // 這才是停下來
+        #expect(!accepted)
+        #expect(follower.gap == settled)
+    }
+
     @Test func detectorHearsFastSwings() {
         for bpm in [120.0, 180, 210, 240] {
             let detector = BeatDetector()
