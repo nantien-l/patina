@@ -1,7 +1,20 @@
 import SwiftUI
 
+enum UpcomingLayout {
+    static func columnCount(isRegular: Bool, dynamicTypeSize: DynamicTypeSize) -> Int {
+        if dynamicTypeSize.isAccessibilitySize {
+            return 1
+        }
+        if dynamicTypeSize >= .xLarge {
+            return isRegular ? 2 : 1
+        }
+        return isRegular ? 4 : 2
+    }
+}
+
 /// 首頁／選曲：像音樂會的節目單。
 struct HomeView: View {
+
     @EnvironmentObject private var app: AppModel
     let zoom: Namespace.ID
 
@@ -9,8 +22,10 @@ struct HomeView: View {
     /// 展開中的樂章（有好幾段的樂章點一下會展開）。
     @State private var expandedMovement: String?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var featured: [Work] { Repertoire.works.filter { app.isAvailable($0) } }
+
     private var upcoming: [Work] { Repertoire.works.filter { !app.isAvailable($0) } }
     private var isRegular: Bool { horizontalSizeClass == .regular }
 
@@ -29,12 +44,13 @@ struct HomeView: View {
                     }
                 }
                 if !upcoming.isEmpty {
-                    LazyVGrid(columns: columns(isRegular ? 4 : 2), alignment: .leading, spacing: 12) {
+                    LazyVGrid(columns: columns(UpcomingLayout.columnCount(isRegular: isRegular, dynamicTypeSize: dynamicTypeSize)), alignment: .leading, spacing: 12) {
                         ForEach(upcoming) { work in
                             upcomingCard(work)
                         }
                     }
                 }
+
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -205,17 +221,22 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(work.title)
                         .font(.pingFang(size: 28, weight: .light, relativeTo: .title))
-                        .tracking(1.1)
+                        .tracking(0.5)
                         .foregroundStyle(Palette.horsehair)
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text(work.shortCatalogue)
                         .font(.serif(.footnote))
                         .foregroundStyle(Palette.oldIvory)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.top, 14)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
+
         }
         .background(work.cloth)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
