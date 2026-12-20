@@ -68,4 +68,19 @@ struct ClipsTests {
         #expect(piece.performer == "National Taiwan University Symphony Orchestra")
         #expect(DownbeatMeter.unsuitable.contains(piece.id))
     }
+
+    @Test func romeoAndJulietUsesBarDownbeats() throws {
+        let pieces = try Self.pieces()
+        let piece = try #require(pieces.first { $0.id == "TRJ-clip1" })
+        
+        #expect(piece.beatMap.beats.count == 15)
+        #expect(piece.beatMap.beatsPerBar == 1)
+        #expect(piece.beatMap.swingsPerBeat == 2)
+        #expect(piece.performer == "National Taiwan University Symphony Orchestra")
+        #expect(DownbeatMeter.meter(for: piece) == 2)
+        #expect(!DownbeatMeter.unsuitable.contains(piece.id))
+        
+        let round = DownbeatRound(map: piece.beatMap, meter: DownbeatMeter.meter(for: piece))
+        #expect(round.barCount >= 8)
+    }
 }

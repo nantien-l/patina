@@ -193,7 +193,8 @@ nonisolated enum DownbeatMeter {
         "R2-movt1-high": 4,              // Maestoso，同上
         "R2-movt2": 4,                   // Adagio sostenuto 4/4
         "R2-movt3-entry": 2,             // Allegro scherzando 2/2
-        "R2-ending": 2,                  // Maestoso – Risoluto 2/2
+        "R2-ending": 2,
+        "TRJ-clip1": 2, // 每小節記一點、指揮打二拍
     ]
 
     /// 地圖記的是每一拍、中途又換拍號的片段，分不出哪一點是第一拍，小遊戲不用。

@@ -1,0 +1,30 @@
+{
+  "id": "TRJ-clip1",
+  "audioFile": "TRJ-clip1.m4a",
+  "composer": "柴可夫斯基",
+  "title": "〈羅密歐與茱麗葉〉幻想序曲",
+  "performer": "National Taiwan University Symphony Orchestra",
+  "beatMap": {
+    "beatsPerBar": 1,
+    "firstDownbeat": 0,
+    "swingsPerBeat": 2,
+    "pickupStart": 0.0,
+    "beats": [
+      0.24,
+      1.85,
+      3.49,
+      5.12,
+      6.73,
+      8.38,
+      9.99,
+      11.68,
+      13.35,
+      14.98,
+      16.60,
+      18.22,
+      19.82,
+      21.41,
+      23.00
+    ]
+  }
+}
