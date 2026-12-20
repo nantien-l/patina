@@ -61,7 +61,21 @@ enum Repertoire {
              ]),
         Work(id: "eroica", composer: "Beethoven", title: "Eroica",
              catalogue: "Symphony No. 3 in E-flat major, Op. 55", shortCatalogue: "No. 3 · Op. 55",
-             winding: .eroica, cloth: Palette.frog, performer: ntuso, movements: []),
+             winding: .eroica, cloth: Palette.frog, performer: ntuso,
+             movements: [
+                Movement(numeral: "I.", tempo: "Allegro con brio", name: "1st Movement", segments: [
+                    Segment(pieceID: "B3-1", label: nil),
+                ]),
+                Movement(numeral: "II.", tempo: "Marcia funebre", name: "2nd Movement", segments: [
+                    Segment(pieceID: "B3-fugue", label: "Fugue"),
+                ]),
+                Movement(numeral: "III.", tempo: "Scherzo", name: "3rd Movement", segments: [
+                    Segment(pieceID: "B3-3movt", label: nil),
+                ]),
+                Movement(numeral: "IV.", tempo: "Finale", name: "4th Movement", segments: [
+                    Segment(pieceID: "B3-ending", label: "Ending"),
+                ]),
+             ]),
         Work(id: "pathetique", composer: "Tchaikovsky", title: "Pathétique",
              catalogue: "Symphony No. 6 in B minor, Op. 74", shortCatalogue: "No. 6 · Op. 74",
              winding: .pathetique, cloth: Palette.oxblood, performer: ntuso,

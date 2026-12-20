@@ -185,6 +185,10 @@ nonisolated enum DownbeatMeter {
         "T6-Dead": 3,                    // Andante 3/4
         "W-Beggining": 3,                // Andante maestoso 3/4
         "W-crazy": 4,                    // Allegro 4/4
+        "B3-1": 3,                       // Allegro con brio 3/4
+        "B3-fugue": 2,                   // Adagio assai 2/4
+        "B3-3movt": 3,                   // Scherzo 3/4
+        "B3-ending": 2,                  // Presto 2/4
     ]
 
     /// 地圖記的是每一拍、中途又換拍號的片段，分不出哪一點是第一拍，小遊戲不用。
