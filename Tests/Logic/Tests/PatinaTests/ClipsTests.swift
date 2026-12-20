@@ -56,4 +56,16 @@ struct ClipsTests {
         #expect(piece.performer == "National Taiwan University Symphony Orchestra")
         #expect(DownbeatMeter.unsuitable.contains(piece.id))
     }
+
+    @Test func overture1812UsesIndividualBeats() throws {
+        let pieces = try Self.pieces()
+        let piece = try #require(pieces.first { $0.id == "1812-clip1" })
+        
+        #expect(piece.beatMap.beats.count == 127)
+        #expect(piece.beatMap.beats[0] == 0.33)
+        #expect(piece.beatMap.beatsPerBar == 4)
+        #expect(piece.beatMap.swingsPerBeat == 1)
+        #expect(piece.performer == "National Taiwan University Symphony Orchestra")
+        #expect(DownbeatMeter.unsuitable.contains(piece.id))
+    }
 }

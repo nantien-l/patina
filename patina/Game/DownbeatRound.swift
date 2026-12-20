@@ -198,7 +198,7 @@ nonisolated enum DownbeatMeter {
 
     /// 地圖記的是每一拍、中途又換拍號的片段，分不出哪一點是第一拍，小遊戲不用。
     /// 拉二前兩個樂章獨奏速度很自由，拍點初稿還沒用耳朵確認過，先不拿來考人。
-    static let unsuitable: Set<String> = ["W-ending", "R2-movt1", "R2-movt1-high", "R2-movt2", "B4-1-ending", "MD-clip"]
+    static let unsuitable: Set<String> = ["W-ending", "R2-movt1", "R2-movt1-high", "R2-movt2", "B4-1-ending", "MD-clip", "1812-clip1"]
 
     static func meter(for piece: Piece) -> Int {
         if let m = known[piece.id] { return m }
