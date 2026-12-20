@@ -153,11 +153,7 @@ struct BeatTapperView: View {
         saved = TapStore.standard.load()
         if library.isEmpty {
             let pieces = Dictionary(PieceLibrary.loadAll().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            library = Repertoire.works.compactMap { work in
-                let found = work.movements.flatMap(\.segments).compactMap { pieces[$0.pieceID] }
-                    .filter { $0.id != ClickTrack.piece.id }
-                return found.isEmpty ? nil : (work, found)
-            }
+            library = Repertoire.tapperLibrary(pieces: pieces)
         }
         // 測試台已經選好的就沿用（包含還沒有 json 的音檔）。
         if let current = audio.piece, current.id != ClickTrack.piece.id {

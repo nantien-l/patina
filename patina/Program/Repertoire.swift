@@ -116,6 +116,38 @@ enum Repertoire {
                     Segment(pieceID: "R2-ending", label: "Ending"),
                 ]),
              ]),
+        Work(id: "brahms4", composer: "Brahms", title: "Brahms 4",
+             catalogue: "Symphony No. 4 in E minor, Op. 98", shortCatalogue: "No. 4 · Op. 98",
+             winding: .eroica, cloth: Palette.forest, performer: ntuso,
+             movements: [
+                Movement(numeral: "I.", tempo: "Allegro non troppo", name: "1st Movement", segments: [
+                    Segment(pieceID: "B4-1-ending", label: "Ending"),
+                ]),
+             ]),
+        Work(id: "midsummer", composer: "Mendelssohn", title: "A Midsummer Night’s Dream",
+             catalogue: "Overture, Op. 21", shortCatalogue: "Overture · Op. 21",
+             winding: .newWorld, cloth: Palette.midnight, performer: ntuso,
+             movements: [
+                Movement(numeral: "Ov.", tempo: "Allegro di molto", name: "Overture", segments: [
+                    Segment(pieceID: "MD-clip", label: nil),
+                ]),
+             ]),
+        Work(id: "romeoJuliet", composer: "Tchaikovsky", title: "Romeo and Juliet",
+             catalogue: "Fantasy Overture, TH 42", shortCatalogue: "TH 42",
+             winding: .pathetique, cloth: Palette.oxblood, performer: ntuso,
+             movements: [
+                Movement(numeral: "Ov.", tempo: "Allegro giusto", name: "Fantasy Overture", segments: [
+                    Segment(pieceID: "TRJ-clip1", label: nil),
+                ]),
+             ]),
+        Work(id: "overture1812", composer: "Tchaikovsky", title: "1812 Overture",
+             catalogue: "Festival Overture, Op. 49", shortCatalogue: "Op. 49",
+             winding: .tannhauser, cloth: Palette.pernambuco, performer: ntuso,
+             movements: [
+                Movement(numeral: "Ov.", tempo: "", name: "Overture", segments: [
+                    Segment(pieceID: "1812-clip1", label: nil),
+                ]),
+             ]),
         // 節拍器：沒有音樂，測試變速用；流程和樂曲完全一樣。
         Work(id: "tempotest", composer: "Metronome", title: "Tempo Beat Test",
              catalogue: "Click track in 4/4, no music", shortCatalogue: "4/4 · 100 BPM",
@@ -148,5 +180,14 @@ enum Repertoire {
             }
         }
         return nil
+    }
+
+    /// 將作品分組，排除節拍器，並略過沒有對應音檔的作品。
+    static func tapperLibrary(pieces: [String: Piece]) -> [(work: Work, pieces: [Piece])] {
+        works.compactMap { work in
+            let found = work.movements.flatMap(\.segments).compactMap { pieces[$0.pieceID] }
+                .filter { $0.id != ClickTrack.piece.id }
+            return found.isEmpty ? nil : (work, found)
+        }
     }
 }

@@ -83,4 +83,35 @@ struct ClipsTests {
         let round = DownbeatRound(map: piece.beatMap, meter: DownbeatMeter.meter(for: piece))
         #expect(round.barCount >= 8)
     }
+
+    @Test func newWorksAreSelectableInBeatTapper() throws {
+        let pieces = try Self.pieces()
+        let pieceDict = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var allPiecesDict = pieceDict
+        allPiecesDict[ClickTrack.piece.id] = ClickTrack.piece
+        
+        let library = Repertoire.tapperLibrary(pieces: allPiecesDict)
+        
+        let expectedWorks = [
+            ("brahms4", "B4-1-ending"),
+            ("midsummer", "MD-clip"),
+            ("romeoJuliet", "TRJ-clip1"),
+            ("overture1812", "1812-clip1")
+        ]
+        
+        for (workID, pieceID) in expectedWorks {
+            let group = try #require(library.first { $0.work.id == workID })
+            #expect(group.pieces.count == 1)
+            let piece = try #require(group.pieces.first)
+            #expect(piece.id == pieceID)
+            #expect(!piece.isPlaceholder)
+            #expect(piece.performer == Repertoire.ntuso)
+            #expect(group.work.performer == Repertoire.ntuso)
+            
+            let located = Repertoire.locate(pieceID)
+            #expect(located?.work.id == workID)
+        }
+        
+        #expect(library.first { $0.work.id == "tempotest" } == nil)
+    }
 }
