@@ -2,8 +2,8 @@ import SwiftUI
 import SwiftData
 
 extension View {
-    /// 指揮台用：把這次演出錄下來。右上角 REC 開著才在曲終自動存進檔案館；
-    /// 關著的話曲終畫面上方會有「Keep in Archive」可以補存。破個人紀錄時浮出提示。
+    /// 指揮台用：把這次演出錄下來。右上角 REC 開著時錄成有聲音的影片，曲終自動存進檔案館；
+    /// 關著的話曲終畫面上方會有「Keep in Archive」可以只存成績。破個人紀錄時浮出提示。
     func recordsPerformance(_ conductor: Conductor, pieceID: String) -> some View {
         modifier(RecordsPerformance(conductor: conductor, pieceID: pieceID))
     }
@@ -16,18 +16,23 @@ private struct RecordsPerformance: ViewModifier {
     @EnvironmentObject private var app: AppModel
     @Environment(\.modelContext) private var context
     @StateObject private var recorder = PerformanceRecorder()
-    /// 開著才在曲終自動存進檔案館。關著時還是會在記憶體裡記（動畫回放要用），只是不存。
+    @StateObject private var video = PerformanceVideoRecorder()
+    /// 開著：錄影，曲終自動存進檔案館。關著時還是會在記憶體裡記（動畫回放要用），只是不存。
     @AppStorage("recordsToArchive") private var armed = false
     @State private var newRecord = false
-    /// 這次曲終的演出已經存了。
-    @State private var saved = false
+    /// 這次曲終存好的那筆；影片錄完後補上檔名。
+    @State private var savedEntry: PerformanceEntry?
+    /// 曲終後「再錄幾秒 Bravo」的計時；重來或離開時取消，免得停掉下一段錄影。
+    @State private var encoreTask: Task<Void, Never>?
+    /// 曲終後再錄幾秒（Bravo 動畫）才停。
+    private let encoreSeconds = 3.5
 
     func body(content: Content) -> some View {
         content
             .environmentObject(recorder)
             .overlay(alignment: .topTrailing) {
                 if conductor.finale == nil {
-                    RecordToggle(isOn: $armed, isLive: armed && recorder.current != nil)
+                    RecordToggle(isOn: $armed, isLive: video.isRecording)
                         .padding(.top, 4)
                         .padding(.trailing, 16)
                         .transition(.opacity)
@@ -38,7 +43,7 @@ private struct RecordsPerformance: ViewModifier {
                     if newRecord {
                         NewRecordBadge()
                     } else if conductor.finale != nil, recorder.lastFinished != nil {
-                        if saved {
+                        if savedEntry != nil {
                             SavedBadge()
                         } else {
                             Button { save() } label: {
@@ -48,6 +53,13 @@ private struct RecordsPerformance: ViewModifier {
                             }
                             .buttonStyle(GlassCapsuleStyle(minHeight: 40))
                         }
+                    } else if let error = video.lastError, armed {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(Palette.horsehair)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 32)
+                            .glassSurface(Capsule())
                     }
                 }
                 // 貼齊安全區上緣，避開曲終的 Bravo 光環。
@@ -55,27 +67,67 @@ private struct RecordsPerformance: ViewModifier {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
             .animation(.spring(duration: 0.6), value: newRecord)
-            .animation(.easeInOut(duration: 0.3), value: saved)
+            .animation(.easeInOut(duration: 0.3), value: savedEntry == nil)
             .animation(.easeInOut(duration: 0.3), value: conductor.finale == nil)
             .onAppear {
                 recorder.onFinish = { _ in
-                    if armed { save() }
+                    guard armed else { return }
+                    save()
+                    encoreTask?.cancel()
+                    encoreTask = Task {
+                        try? await Task.sleep(for: .seconds(encoreSeconds))
+                        guard !Task.isCancelled else { return }
+                        await finishVideo()
+                    }
                 }
                 recorder.attach(to: conductor, pieceID: pieceID)
+                if armed { video.start() }
             }
-            .onDisappear { recorder.detach() }
+            .onDisappear {
+                encoreTask?.cancel()
+                recorder.detach()
+                if savedEntry != nil, video.isRecording {
+                    Task { await finishVideo() }
+                } else {
+                    video.cancel()
+                }
+            }
+            .onChange(of: armed) { _, on in
+                if on, conductor.finale == nil {
+                    video.start()
+                } else if !on {
+                    video.cancel()
+                }
+            }
             .onChange(of: conductor.finale == nil) { _, cleared in
-                if cleared {
-                    newRecord = false
-                    saved = false
+                guard cleared else { return }
+                encoreTask?.cancel()
+                // 重來：上一段錄影還在錄 Bravo 就先收好，再開始錄新的一段。
+                newRecord = false
+                let wasSaved = savedEntry != nil
+                Task {
+                    if wasSaved { await finishVideo() } else { video.cancel() }
+                    savedEntry = nil
+                    if armed { video.start() }
                 }
             }
     }
 
     private func save() {
-        guard !saved, let log = recorder.lastFinished else { return }
-        saved = true
-        newRecord = Archive.save(log, venue: app.venue, in: context)
+        guard savedEntry == nil, let log = recorder.lastFinished else { return }
+        let result = Archive.save(log, venue: app.venue, in: context)
+        savedEntry = result.entry
+        newRecord = result.isNewBest
+    }
+
+    /// 停止錄影，把影片接到存好的那一筆。
+    private func finishVideo() async {
+        guard video.isRecording else { return }
+        let entry = savedEntry
+        let name = await video.finish(entryHost: recorder.origin)
+        guard let entry, let name else { return }
+        entry.videoFileName = name
+        try? context.save()
     }
 }
 
@@ -107,10 +159,13 @@ private struct RecordToggle: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Keep in Archive")
         .accessibilityValue(isOn ? "On" : "Off")
-        .onChange(of: isLive) { _, live in
-            guard live, !reduceMotion else { pulse = false; return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
-        }
+        .onAppear { updatePulse(isLive) }
+        .onChange(of: isLive) { _, live in updatePulse(live) }
+    }
+
+    private func updatePulse(_ live: Bool) {
+        guard live, !reduceMotion else { pulse = false; return }
+        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true }
     }
 }
 

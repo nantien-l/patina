@@ -20,7 +20,7 @@ final class PerformanceRecorder: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var sampler: AnyCancellable?
     /// t = 0 的真實時間（第一次起奏的那一刻）。
-    private var origin: Double = 0
+    private(set) var origin: Double = 0
     private var lastMotionTime = -Double.infinity
     private var lastAttitudeTime = -Double.infinity
     private var pieceID = ""

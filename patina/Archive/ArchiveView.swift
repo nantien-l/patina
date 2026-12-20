@@ -58,7 +58,7 @@ struct ArchiveView: View {
             Text("No performances yet")
                 .font(.serif(.title3))
                 .foregroundStyle(Palette.horsehair)
-            Text("Conduct a piece to the end and it will be kept here, beat by beat.")
+            Text("Turn on REC at the top right of the podium, conduct to the end, and the performance is kept here with its video.")
                 .font(.footnote)
                 .foregroundStyle(Palette.oldIvory)
         }
@@ -141,8 +141,7 @@ struct ArchiveView: View {
                 .buttonStyle(.plain)
                 .contextMenu {
                     Button("Delete", systemImage: "trash", role: .destructive) {
-                        context.delete(entry)
-                        try? context.save()
+                        Archive.delete(entry, in: context)
                     }
                 }
             }
@@ -158,6 +157,12 @@ struct ArchiveView: View {
                     Text(entry.date, format: .dateTime.month(.abbreviated).day().hour().minute())
                         .font(.subheadline)
                         .foregroundStyle(Palette.horsehair)
+                    if entry.videoFileName != nil {
+                        Image(systemName: "play.rectangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(Palette.horsehair)
+                            .accessibilityLabel("Has video")
+                    }
                     if isBest {
                         Image(systemName: "crown.fill")
                             .font(.caption2)

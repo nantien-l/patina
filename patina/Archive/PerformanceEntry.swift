@@ -15,6 +15,8 @@ final class PerformanceEntry {
     /// 演出時的場地（Venue.rawValue）。
     var venue: String = ""
     @Attribute(.externalStorage) var logData: Data = Data()
+    /// REC 錄下的影片檔名（在 `PerformanceVideoStore.folder` 裡）；沒錄是 nil。
+    var videoFileName: String?
 
     init(log: PerformanceLog, venue: Venue) {
         pieceID = log.pieceID
@@ -32,18 +34,32 @@ final class PerformanceEntry {
     var log: PerformanceLog? { try? PerformanceLog.decode(logData) }
 
     var program: Repertoire.Program? { Repertoire.locate(pieceID) }
+
+    /// 影片檔案真的在（錄好了）。
+    var videoURL: URL? {
+        PerformanceVideoStore.exists(videoFileName) ? videoFileName.map(PerformanceVideoStore.url(for:)) : nil
+    }
 }
 
 /// 檔案館的讀寫。
 enum Archive {
-    /// 存一筆，回傳它是不是這首曲子的新紀錄（第一次演出不算新紀錄）。
+    /// 存一筆，回傳存好的那筆，和它是不是這首曲子的新紀錄（第一次演出不算新紀錄）。
     @discardableResult
-    static func save(_ log: PerformanceLog, venue: Venue, in context: ModelContext) -> Bool {
+    static func save(_ log: PerformanceLog, venue: Venue,
+                     in context: ModelContext) -> (entry: PerformanceEntry, isNewBest: Bool) {
         let previousBest = bestScore(for: log.pieceID, in: context)
-        context.insert(PerformanceEntry(log: log, venue: venue))
+        let entry = PerformanceEntry(log: log, venue: venue)
+        context.insert(entry)
         try? context.save()
-        guard let score = log.score, let previousBest else { return false }
-        return score > previousBest
+        guard let score = log.score, let previousBest else { return (entry, false) }
+        return (entry, score > previousBest)
+    }
+
+    /// 刪掉一筆，連同它的影片。
+    static func delete(_ entry: PerformanceEntry, in context: ModelContext) {
+        PerformanceVideoStore.delete(entry.videoFileName)
+        context.delete(entry)
+        try? context.save()
     }
 
     static func bestScore(for pieceID: String, in context: ModelContext) -> Int? {
