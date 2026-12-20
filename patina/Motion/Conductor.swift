@@ -251,8 +251,9 @@ final class Conductor: ObservableObject {
 
         if followsTempo {
             let recordedGap = 60 / map.recordedBPM(atBeat: heard) / Double(subdivision)
-            next.follow(recordedGap: recordedGap, offset: lastOffset)
-            audio.playbackRate = Float(next.rate)
+            // 還在滑向新速度時先不對齊，不然兩邊會互相拉扯。
+            next.follow(recordedGap: recordedGap, offset: audio.isGliding ? nil : lastOffset)
+            audio.glide(to: next.rate, over: next.glideSeconds)
         }
         follower = next
     }

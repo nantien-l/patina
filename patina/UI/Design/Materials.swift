@@ -295,6 +295,84 @@ private struct BrushedMetal: View {
     }
 }
 
+/// 主要按鈕：琥珀橘琴漆，像古典小提琴的溫潤質感。
+struct ViolinVarnishStyle: ButtonStyle {
+    var height: CGFloat = 56
+
+    func makeBody(configuration: Configuration) -> some View {
+        ViolinVarnishButton(configuration: configuration, height: height)
+    }
+}
+
+private struct ViolinVarnishButton: View {
+    let configuration: ButtonStyleConfiguration
+    let height: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .font(.headline)
+            .tracking(1.4)
+            .foregroundStyle(Palette.onVarnish)
+            .padding(.horizontal, 26)
+            .frame(minHeight: height)
+            .background { VarnishedWood() }
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().strokeBorder(
+                    LinearGradient(stops: [
+                        .init(color: Color(hex: 0xFFF0CE).opacity(0.38), location: 0),
+                        .init(color: .clear, location: 0.5),
+                        .init(color: Palette.varnishDeep.opacity(0.18), location: 1)
+                    ],
+                    startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
+            .contentShape(Capsule())
+            .brightness(configuration.isPressed ? -0.06 : 0)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(isEnabled ? 1 : 0.4)
+            .animation(.spring(duration: 0.25), value: configuration.isPressed)
+    }
+}
+
+private struct VarnishedWood: View {
+    var body: some View {
+        Palette.violinVarnish
+            .overlay {
+                Canvas { context, size in
+                    var random = SeededRandom(seed: 42)
+                    var y: CGFloat = 0
+                    while y < size.height {
+                        let isLight = random.next() > 0.5
+                        let color = isLight ? Palette.varnishLight : Palette.varnishDeep
+                        let opacity = 0.04 + random.next() * 0.05
+                        
+                        var grain = Path()
+                        grain.move(to: CGPoint(x: -10, y: y))
+                        grain.addCurve(to: CGPoint(x: size.width + 10, y: y),
+                                       control1: CGPoint(x: size.width * 0.33, y: y + (random.next() - 0.5) * 3),
+                                       control2: CGPoint(x: size.width * 0.66, y: y + (random.next() - 0.5) * 3))
+                        
+                        context.stroke(grain,
+                                       with: .color(color.opacity(opacity)),
+                                       lineWidth: 0.5 + random.next() * 0.3)
+                        y += 1.5 + random.next() * 1.5
+                    }
+                }
+            }
+            .overlay {
+                LinearGradient(stops: [
+                    .init(color: Color(hex: 0xFFF0CE).opacity(0.08), location: 0),
+                    .init(color: Color(hex: 0xFFF0CE).opacity(0.20), location: 0.16),
+                    .init(color: Color(hex: 0xFFF0CE).opacity(0.04), location: 0.38),
+                    .init(color: .clear, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+            }
+    }
+}
+
 // MARK: - 導覽列與轉場
 
 extension View {

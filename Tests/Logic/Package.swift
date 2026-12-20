@@ -9,7 +9,7 @@ let package = Package(
     targets: [
         .target(
             name: "patina",
-            exclude: ["ASSETS.md", "Assets.xcassets", "Clips", "MyApp.swift"],
+            exclude: ["ASSETS.md", "Assets.xcassets", "Clips", "MyApp.swift", "UI/Trail/MapleFlame.metal"],
             // 和 App 的專案設定一致。
             swiftSettings: [
                 .swiftLanguageMode(.v5),

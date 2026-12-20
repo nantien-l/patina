@@ -6,6 +6,8 @@ struct PodiumView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var audio: AudioManager
     @StateObject private var conductor: Conductor
+    /// 虎紋背板上的光（每拍掃光、漆色累積）。
+    @StateObject private var trail = MapleTrail()
     let pieceID: String
 
     @State private var isTouching = false
@@ -40,6 +42,8 @@ struct PodiumView: View {
                         workTitle: program?.work.title ?? audio.piece?.title ?? "",
                         movementTitle: program?.movementTitle ?? "",
                         performer: program.flatMap { app.performer(for: $0) } ?? audio.piece?.performer,
+                        varnish: trail.varnish,
+                        coats: trail.coats,
                         onAgain: { withAnimation(.easeInOut(duration: 0.5)) { conductor.reset() } },
                         onChangePiece: { app.path.removeAll() }
                     )
@@ -77,6 +81,14 @@ struct PodiumView: View {
         .background {
             ZStack(alignment: .top) {
                 EbonyBackground()
+                MapleStage(conductor: conductor, trail: trail)
+                // 上下壓暗：光掃過時，曲名和底部按鈕仍然讀得清楚
+                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
+                                       .init(color: .black.opacity(0), location: 0.22),
+                                       .init(color: .black.opacity(0), location: 0.74),
+                                       .init(color: .black.opacity(0.55), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
                 WindingStrip(winding: program?.work.winding ?? .newWorld)
                     .frame(height: 4)
                     .opacity(0.85)
@@ -84,6 +96,7 @@ struct PodiumView: View {
             .ignoresSafeArea()
         }
         .background(BeatHaptics(detector: conductor.detector))
+        .recordsPerformance(conductor, pieceID: pieceID)
         .animation(.easeInOut(duration: 0.6), value: conductor.finale != nil)
         .bareNavigationBar()
         .focusable()
@@ -240,12 +253,14 @@ struct PodiumView: View {
             Text("♩ = \(Int(bpm.rounded())) · Orchestra \(String(format: "%.2f", audio.playbackRate))×")
                 .font(.serif(.subheadline))
                 .monospacedDigit()
-                .foregroundStyle(Palette.oldIvory)
+                .foregroundStyle(Palette.horsehair)
+                .shadow(color: .black.opacity(0.8), radius: 6)
             if let offset = conductor.lastOffset {
                 Text(offsetText(offset))
                     .font(.footnote)
                     .tracking(0.8)
-                    .foregroundStyle(abs(offset) < 0.06 ? Palette.horsehair : Palette.oldIvory)
+                    .foregroundStyle(Palette.horsehair)
+                    .shadow(color: .black.opacity(0.8), radius: 6)
                     .padding(.top, 10)
             }
         }
@@ -336,12 +351,17 @@ private struct OrbStage: View {
         let orbOpacity: Double = state.isPaused ? 0 : (state.isPlaying ? 0.6 + 0.4 * max(pulse, focus) : 1)
         let brilliance: Double = state.isPlaying ? 0.3 + 0.7 * max(focus, pulse * 0.6) : 0.55 + 0.25 * breath
         let ringOpacity: Double = (1 - state.beatFraction) * 0.32 * (0.35 + 0.65 * focus)
+        let ringGap: CGFloat = state.bar == nil ? 0 : 14.0 / 360
         let spread: CGFloat = CGFloat(1 - pow(1 - state.beatFraction, 3))
         let ripple: CGFloat = orb + (ring * 0.84 - orb) * spread
 
         ZStack {
+            // 有小節數時，外圈在正上方留一個缺口（±14°）給它
             Circle()
-                .strokeBorder(Palette.nickel.opacity(0.38), lineWidth: 1)
+                .inset(by: 0.5)
+                .trim(from: ringGap, to: 1 - ringGap)
+                .stroke(Palette.nickel.opacity(0.38), lineWidth: 1)
+                .rotationEffect(.degrees(-90))
             Circle()
                 .strokeBorder(Palette.nickel.opacity(0.16), lineWidth: 1)
                 .padding(ring * 0.079)
@@ -379,9 +399,8 @@ private struct OrbStage: View {
                     .font(.serif(size: 13))
                     .monospacedDigit()
                     .tracking(0.8)
-                    .foregroundStyle(Palette.oldIvory)
-                    .padding(.horizontal, 10)
-                    .background(Palette.ebony)
+                    .foregroundStyle(Palette.horsehair)
+                    .shadow(color: .black.opacity(0.8), radius: 6)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .offset(y: -9)
             }

@@ -4,18 +4,51 @@ import Testing
 
 /// 變速：照著揮拍時間走一遍，樂團用理想時鐘（100 BPM 的錄音），不需要音訊。
 struct TempoFollowerTests {
-    /// 回傳每一下之後樂團的速度（BPM）。dropped 是漏抓的那幾下。
+    /// 理想樂團：和 AudioManager 一樣滑到新速度，算出播到哪。
+    struct Orchestra {
+        var glide: RateGlide
+        var now = 0.0
+        /// 播到錄音的第幾秒。
+        var source: Double
+
+        init(rate: Double, source: Double = 0) {
+            glide = RateGlide(from: rate, to: rate, start: 0, duration: 0)
+            self.source = source
+        }
+
+        var rate: Double { glide.rate(at: now) }
+
+        mutating func play(until time: Double) {
+            while now < time {
+                let step = min(0.002, time - now)
+                source += glide.rate(at: now + step / 2) * step
+                now = step < 0.002 ? time : now + step
+            }
+        }
+
+        /// 和 `Conductor` 一樣的順序：量誤差、更新你的速度、滑過去。
+        mutating func swing(_ follower: inout TempoFollower, gap: Double, recordedGap: Double, offset: Double) {
+            let isGliding = now < glide.end
+            let resolved = follower.resolveOffset(offset, period: recordedGap / rate)
+            guard follower.measure(gap: gap) else { return }
+            follower.follow(recordedGap: recordedGap, offset: isGliding ? nil : resolved)
+            glide = RateGlide(from: rate, to: follower.rate, start: now, duration: follower.glideSeconds)
+        }
+    }
+
+    /// 回傳每一下揮拍當時聽到的速度（BPM），最後再多等一下。dropped 是漏抓的那幾下。
     func orchestra(from start: Double, to bpm: Double, swings: Int, dropped: Set<Int> = []) -> [Double] {
         var follower = TempoFollower(gap: 60 / start, rate: start / 100)
-        var position = 0.0, previous = 0.0, result: [Double] = []
-        for i in 1...swings where !dropped.contains(i) {
+        var music = Orchestra(rate: start / 100)
+        var previous = 0.0, result: [Double] = []
+        for i in 1...swings + 1 where !dropped.contains(i) {
             let time = Double(i) * 60 / bpm
-            position += (time - previous) * follower.rate / 0.6
-            let period = 0.6 / follower.rate
-            let offset = follower.resolveOffset((position - position.rounded()) * period, period: period)
-            if follower.measure(gap: time - previous) { follower.follow(recordedGap: 0.6, offset: offset) }
+            music.play(until: time)
+            result.append(music.rate * 100)
+            let beat = music.source / 0.6
+            music.swing(&follower, gap: time - previous, recordedGap: 0.6,
+                        offset: (beat - beat.rounded()) * 0.6 / music.rate)
             previous = time
-            result.append(follower.rate * 100)
         }
         return result
     }
@@ -47,14 +80,33 @@ struct TempoFollowerTests {
     }
 
     @Test(arguments: [(200.0, 80.0), (140, 70), (100, 50), (200, 100)])
-    func suddenSlowdownIsFollowedInTwoSwings(start: Double, bpm: Double) {
-        let tempos = orchestra(from: start, to: bpm, swings: 10)
-        for tempo in tempos.dropFirst() { #expect(abs(tempo - bpm) < 3, "\(tempos)") }
+    func suddenSlowdownGlidesFromTheSecondSwing(start: Double, bpm: Double) {
+        let tempos = orchestra(from: start, to: bpm, swings: 16)
+        #expect(tempos[2] < start - (start - bpm) * 0.8, "第 2 下就開始放慢，第 3 下已經差不多：\(tempos)")
+        for tempo in tempos.dropFirst(3) { #expect(abs(tempo - bpm) < bpm * 0.11, "\(tempos)") }
+        #expect(abs(tempos.last! - bpm) < 1)
     }
 
-    @Test func suddenSpeedupIsFollowedInThreeSwings() {
-        let tempos = orchestra(from: 80, to: 200, swings: 10)
-        for tempo in tempos.dropFirst(2) { #expect(abs(tempo - 200) < 3, "\(tempos)") }
+    @Test(arguments: [(80.0, 200.0), (80, 140), (100, 180)])
+    func suddenSpeedupGlidesFromTheThirdSwing(start: Double, bpm: Double) {
+        let tempos = orchestra(from: start, to: bpm, swings: 16)
+        for tempo in tempos.dropFirst(4) { #expect(abs(tempo - bpm) < bpm * 0.12, "\(tempos)") }
+        #expect(abs(tempos.last! - bpm) < 1)
+    }
+
+    @Test func glideIsGradualAndStopsExactlyAtTheTarget() {
+        for (from, to) in [(2.0, 0.8), (0.7, 1.6)] {
+            let glide = RateGlide(from: from, to: to, start: 10, duration: 0.9)
+            #expect(glide.rate(at: 9) == from)
+            #expect(glide.rate(at: 10.9) == to)
+            #expect(glide.rate(at: 99) == to)
+            let rates = (0...57).map { glide.rate(at: 10 + Double($0) * 0.016) }
+            for (a, b) in zip(rates, rates.dropFirst()) {
+                #expect((b - a) * (to - from) >= 0) // 只往目標走，不會超過或折返
+                #expect(abs(b - a) < abs(to - from) * 0.03) // 每一小步都很小
+            }
+        }
+        #expect(RateGlide(from: 1, to: 2, start: 0, duration: 0).rate(at: 0) == 2)
     }
 
     @Test func gradualSlowdownKeepsUp() {
@@ -74,8 +126,9 @@ struct TempoFollowerTests {
 
     @Test func twoMissedBeatsRecoverOnTheNextSwing() {
         let tempos = orchestra(from: 120, to: 120, swings: 16, dropped: [5, 7])
-        // 最多掉一下；之後會稍微快一點補回對齊，但不會再慢。
-        #expect(tempos.filter { $0 < 119 }.count <= 1, "\(tempos)")
+        // 因為是滑過去，還沒慢多少就回來了；之後會稍微快一點補回對齊。
+        #expect(tempos.min()! > 90, "\(tempos)")
+        #expect(tempos.filter { $0 < 114 }.count <= 1, "\(tempos)")
         #expect(abs(tempos.last! - 120) < 4, "\(tempos)")
     }
 
@@ -88,21 +141,22 @@ struct TempoFollowerTests {
             let swings = Double(map.swingsPerBeat ?? min(max(Int((first / 0.7).rounded()), 1), 4))
             let natural = first / swings
             var follower = TempoFollower(gap: natural, rate: 1)
-            var source = map.beats[0]
+            var music = Orchestra(rate: 1, source: map.beats[0])
+            var time = 0.0
 
             // (你的速度是原速的幾倍, 揮幾下, 第幾下之後要跟上)
-            for (speed, count, settled) in [(1.0, 6, 0), (1.8, 8, 3), (0.7, 8, 2)] {
+            for (speed, count, settled) in [(1.0, 6, 0), (1.8, 8, 5), (0.7, 8, 4)] {
                 let gap = natural / speed
                 for i in 1...count {
-                    source += gap * follower.rate
-                    let beat = map.beat(atTime: source)
+                    time += gap
+                    music.play(until: time)
+                    let beat = map.beat(atTime: music.source)
                     let recordedGap = 60 / map.recordedBPM(atBeat: beat) / swings
+                    let heard = music.rate / recordedGap * gap // 1 = 和你一樣快
+                    if i >= settled { #expect(abs(heard - 1) < 0.2, "\(piece.id) ×\(speed) 第 \(i) 下：\(heard)") }
                     let nearest = map.time(atBeat: (beat * swings).rounded() / swings)
-                    let offset = follower.resolveOffset((source - nearest) / follower.rate,
-                                                        period: recordedGap / follower.rate)
-                    if follower.measure(gap: gap) { follower.follow(recordedGap: recordedGap, offset: offset) }
-                    let heard = follower.rate / recordedGap * gap // 1 = 和你一樣快
-                    if i >= settled { #expect(abs(heard - 1) < 0.16, "\(piece.id) ×\(speed) 第 \(i) 下") }
+                    music.swing(&follower, gap: gap, recordedGap: recordedGap,
+                                offset: (music.source - nearest) / music.rate)
                 }
             }
         }

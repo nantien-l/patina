@@ -62,6 +62,8 @@ final class AudioManager: ObservableObject {
     private var file: AVAudioFile?
     private var sampleRate: Double = 44_100
     private var playToken = 0
+    /// 正在進行的速度滑動；停下、收拍或重新起奏時取消。
+    private var glideTask: Task<Void, Never>?
     private var clickSounds: (downbeat: AVAudioPCMBuffer, beat: AVAudioPCMBuffer)?
 
     // 播放時鐘：在真實時間 anchorHost 那一刻，錄音正被「送出」到 anchorSource 秒。
@@ -170,6 +172,40 @@ final class AudioManager: ObservableObject {
         playbackRate = Float(min(max(bpm / recorded, 0.5), 2.0))
     }
 
+    // MARK: - 滑到新速度
+
+    /// 正在滑向新速度。
+    var isGliding: Bool { glideTask != nil }
+
+    /// 用 seconds 秒把播放倍率柔和地滑到 rate。滑到一半又呼叫，就從當下的速度轉向新目標。
+    /// 每一小步都經過 `playbackRate`，所以「現在播到哪」在途中也是準的。
+    func glide(to rate: Double, over seconds: Double) {
+        cancelGlide()
+        guard isPlaying, seconds > 0 else {
+            playbackRate = Float(rate)
+            return
+        }
+        let glide = RateGlide(from: Double(playbackRate), to: rate, start: Self.now(), duration: seconds)
+        glideTask = Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: .milliseconds(16))
+                // 取消後就不能再動速度，也不能清掉接手的新滑動。
+                guard !Task.isCancelled, let self else { return }
+                let now = Self.now()
+                self.playbackRate = Float(glide.rate(at: now))
+                if now >= glide.end {
+                    self.glideTask = nil
+                    return
+                }
+            }
+        }
+    }
+
+    private func cancelGlide() {
+        glideTask?.cancel()
+        glideTask = nil
+    }
+
     // MARK: - 播放
 
     /// 從第 beat 拍開始播。
@@ -235,6 +271,7 @@ final class AudioManager: ObservableObject {
     /// fade > 0 時先用這麼多秒淡出再停，聽起來像樂團收住，而不是被剪斷。
     func pause(fade: Double = 0) {
         guard isPlaying else { return }
+        cancelGlide()
         guard fade > 0 else {
             let beat = currentBeat
             stop()
@@ -277,6 +314,7 @@ final class AudioManager: ObservableObject {
     }
 
     private func stopNodes() {
+        cancelGlide()
         playToken += 1 // 讓被中斷的那段的「播完了」通知失效
         player.stop()
         clickPlayer.stop()

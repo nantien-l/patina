@@ -37,6 +37,23 @@ enum Palette {
     /// 深酒紅（琴盒絨布）。
     static let oxblood = Color(hex: 0x4A1218)
 
+    /// 上蠟古琴的琥珀橘琴漆。
+    static let varnishLight = Color(hex: 0xF0B36A)
+    static let varnishAmber = Color(hex: 0xDE8942)
+    static let varnishOrange = Color(hex: 0xCE7135)
+    static let varnishDeep = Color(hex: 0x91401F)
+    static let onVarnish = Color(hex: 0x281307)
+    static let violinVarnish = LinearGradient(
+        stops: [
+            .init(color: varnishLight, location: 0),
+            .init(color: varnishAmber, location: 0.28),
+            .init(color: varnishOrange, location: 0.68),
+            .init(color: varnishDeep, location: 1)
+        ],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
     /// 卡片與表格的細線。
     static let hairline = horsehair.opacity(0.12)
 

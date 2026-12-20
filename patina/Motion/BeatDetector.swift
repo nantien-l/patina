@@ -47,6 +47,16 @@ final class BeatDetector: ObservableObject {
         didSet { UserDefaults.standard.set(minimumInterval, forKey: "beatMinimumInterval") }
     }
 
+    /// 最近約 2 秒的手機姿態（演出紀錄和光痕動畫用，不影響拍點判斷）。
+    private(set) var recentAttitude: [AttitudeSample] = []
+    nonisolated struct AttitudeSample: Codable, Equatable, Sendable {
+        var time: Double
+        /// 四元數（CMQuaternion 的 x, y, z, w）。
+        var x: Double, y: Double, z: Double, w: Double
+        /// 弧度。
+        var pitch: Double, roll: Double, yaw: Double
+    }
+
     /// 最近約 2 秒的垂直加速度（往上為正），畫波形用。
     private(set) var recentSignal: [SignalSample] = []
     nonisolated struct SignalSample: Sendable {
@@ -101,9 +111,14 @@ final class BeatDetector: ObservableObject {
             let gLength = max((g.x * g.x + g.y * g.y + g.z * g.z).squareRoot(), 0.0001)
             let up = -(a.x * g.x + a.y * g.y + a.z * g.z) / gLength
             let time = data.timestamp
+            let q = data.attitude.quaternion
+            let attitude = AttitudeSample(time: time, x: q.x, y: q.y, z: q.z, w: q.w,
+                                          pitch: data.attitude.pitch, roll: data.attitude.roll,
+                                          yaw: data.attitude.yaw)
             // 資料是送到主執行緒（.main）的，所以可以直接交給主執行緒上的偵測邏輯。
             MainActor.assumeIsolated {
                 guard self.isRunning else { return }
+                self.recordAttitude(attitude)
                 self.process(up: up, time: time)
             }
         }
@@ -202,6 +217,13 @@ final class BeatDetector: ObservableObject {
         }
     }
 
+    private func recordAttitude(_ sample: AttitudeSample) {
+        recentAttitude.append(sample)
+        if let first = recentAttitude.first, sample.time - first.time > 2.2 {
+            recentAttitude.removeFirst(min(20, recentAttitude.count))
+        }
+    }
+
     private func resetStroke() {
         filtered = 0
         inPeak = false
@@ -216,6 +238,7 @@ final class BeatDetector: ObservableObject {
         lastBeatTime = -Double.infinity
         beatTimes.removeAll()
         recentSignal.removeAll()
+        recentAttitude.removeAll()
     }
 
     // MARK: - 方便的數字

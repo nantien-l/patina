@@ -19,6 +19,7 @@ struct HomeView: View {
     let zoom: Namespace.ID
 
     @State private var showsSettings = false
+    @State private var showsArchive = false
     /// 展開中的樂章（有好幾段的樂章點一下會展開）。
     @State private var expandedMovement: String?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -64,6 +65,9 @@ struct HomeView: View {
         .sheet(isPresented: $showsSettings) {
             SettingsView(showsDeveloper: true)
         }
+        .sheet(isPresented: $showsArchive) {
+            ArchiveView()
+        }
         #if DEBUG
         .onAppear { if DebugScreen.current == .settings { showsSettings = true } }
         #endif
@@ -79,6 +83,13 @@ struct HomeView: View {
         HStack {
             Text("Upbeat").smallCapsLabel(size: 11, color: Palette.gold)
             Spacer()
+            Button {
+                showsArchive = true
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+            }
+            .buttonStyle(GlassCircleStyle())
+            .accessibilityLabel("Archive")
             Button {
                 showsSettings = true
             } label: {

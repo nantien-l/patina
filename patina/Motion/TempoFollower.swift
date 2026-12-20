@@ -21,12 +21,17 @@ nonisolated struct TempoFollower: Sendable {
     private var trend = 0
     /// 這一下比之前的速度快，正在加速。
     private var speedingUp = false
-    /// 這一下確認你換了速度，樂團直接換過去。
+    /// 這一下確認你換了速度，目標直接設成你的速度。
     private var jumped = false
 
     init(gap: Double, rate: Double) {
         self.gap = gap
         self.rate = min(max(rate, Self.rateRange.lowerBound), Self.rateRange.upperBound)
+    }
+
+    /// 樂團要花幾秒滑到新倍率：平常的小調整約半拍，突然換速度約一拍多，聽起來才不突兀。
+    var glideSeconds: Double {
+        jumped ? min(max(gap * 1.2, 0.4), 1.2) : gap * 0.5
     }
 
     /// 比較最近的拍點時，超前超過半拍會被看成「落後下一拍」，樂團就會反過來放慢。

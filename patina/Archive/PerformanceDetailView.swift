@@ -1,0 +1,323 @@
+import SwiftUI
+import SwiftData
+import Charts
+
+/// 一次演出的回放分析：分數、速度曲線、每一拍的誤差、手的動作。
+/// 三張圖共用同一條時間軸，在任何一張上拖動，其他兩張跟著標出同一刻。
+struct PerformanceDetailView: View {
+    let entry: PerformanceEntry
+
+    @State private var log: PerformanceLog?
+    @State private var selectedTime: Double?
+    @Query private var history: [PerformanceEntry]
+
+    init(entry: PerformanceEntry) {
+        self.entry = entry
+        let pieceID = entry.pieceID
+        _history = Query(filter: #Predicate<PerformanceEntry> { $0.pieceID == pieceID },
+                         sort: \PerformanceEntry.date)
+    }
+
+    private var program: Repertoire.Program? { entry.program }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                header
+                if let log {
+                    stats(log)
+                    scrubReadout(log)
+                    tempoChart(log)
+                    offsetChart(log)
+                    if !log.motion.isEmpty { motionChart(log) }
+                    if history.count >= 2 { historyChart }
+                } else {
+                    Text("This performance could not be read.")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.oldIvory)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .background(EbonyBackground())
+        .navigationTitle("")
+        .task { log = entry.log }
+    }
+
+    // MARK: - 上方
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let program {
+                WindingStrip(winding: program.work.winding).frame(height: 4).frame(maxWidth: 120)
+                Text("\(program.work.composer) · \(program.movement.numeral) \(program.movement.tempo)")
+                    .smallCapsLabel(size: 10)
+            }
+            Text(program.map { "\($0.work.title) · \($0.movementTitle)" } ?? entry.pieceID)
+                .font(.pingFang(size: 26, weight: .light, relativeTo: .title))
+                .tracking(1.4)
+                .foregroundStyle(Palette.horsehair)
+            HStack(alignment: .firstTextBaseline) {
+                Text(entry.date, format: .dateTime.year().month(.wide).day().hour().minute())
+                    .font(.footnote)
+                    .foregroundStyle(Palette.oldIvory)
+                if let venue = Venue(rawValue: entry.venue) {
+                    Text("· \(venue.name)").font(.footnote).foregroundStyle(Palette.oldIvory)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(entry.score.map(String.init) ?? "—")
+                        .font(.serif(size: 54, weight: .light))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.goldLight)
+                    Text(ArchiveFormat.grade(entry.score))
+                        .font(.serif(.title3).italic())
+                        .foregroundStyle(Palette.horsehair)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func stats(_ log: PerformanceLog) -> some View {
+        let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        return LazyVGrid(columns: columns, spacing: 0) {
+            stat("Tempo", log.averageBPM.map { "♩ \(Int($0.rounded()))" } ?? "—",
+                 log.averageBPM.map { TempoName.name(forBPM: $0) })
+            stat("Avg Offset", log.averageOffset.map { "\(Int(($0 * 1000).rounded())) ms" } ?? "—", nil)
+            stat("On the Beat", log.onBeatRatio.map { "\(Int(($0 * 100).rounded()))%" } ?? "—", "within ±60 ms")
+            stat("Steadiness", log.steadiness.map { "\(Int(($0 * 100).rounded()))%" } ?? "—", nil)
+            stat("Tendency", biasText(log.bias), log.bias.map { "\(Int(abs($0 * 1000).rounded())) ms" })
+            stat("Duration", ArchiveFormat.duration(log.duration), "\(log.beats.count) beats")
+        }
+        .padding(.vertical, 6)
+        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func biasText(_ bias: Double?) -> String {
+        guard let bias else { return "—" }
+        if abs(bias) < 0.015 { return "Centered" }
+        return bias > 0 ? "Behind" : "Ahead"
+    }
+
+    private func stat(_ title: String, _ value: String, _ note: String?) -> some View {
+        VStack(spacing: 4) {
+            Text(title).smallCapsLabel(size: 9)
+            Text(value)
+                .font(.serif(.title3))
+                .monospacedDigit()
+                .foregroundStyle(Palette.horsehair)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(note ?? " ")
+                .font(.caption2)
+                .foregroundStyle(Palette.faint)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - 拖動時的讀數
+
+    private func scrubReadout(_ log: PerformanceLog) -> some View {
+        let t = selectedTime
+        let sample = t.flatMap { time in log.tempo.min { abs($0.t - time) < abs($1.t - time) } }
+        let beat = t.flatMap { time in log.beats.min { abs($0.t - time) < abs($1.t - time) } }
+        return HStack(spacing: 18) {
+            readout("Time", t.map { ArchiveFormat.duration(max($0, 0)) } ?? "Drag a chart")
+            readout("You", sample?.conductedBPM.map { "♩ \(Int($0.rounded()))" } ?? "—")
+            readout("Orchestra", sample?.orchestraBPM.map { "♩ \(Int($0.rounded()))" } ?? "—")
+            readout("Offset", beat?.offset.map { String(format: "%+d ms", Int(($0 * 1000).rounded())) } ?? "—")
+        }
+        .frame(maxWidth: .infinity)
+        .opacity(t == nil ? 0.6 : 1)
+        .animation(.easeOut(duration: 0.15), value: t == nil)
+    }
+
+    private func readout(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(title).smallCapsLabel(size: 8)
+            Text(value).font(.callout).monospacedDigit().foregroundStyle(Palette.horsehair)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - 圖
+
+    private func chartCard<C: View>(_ title: String, _ caption: String, @ViewBuilder chart: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).smallCapsLabel(size: 10, color: Palette.gold)
+            chart()
+            Text(caption)
+                .font(.caption2)
+                .foregroundStyle(Palette.faint)
+        }
+        .padding(16)
+        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var xDomain: ClosedRange<Double> {
+        let end = max(log?.events.last?.t ?? log?.tempo.last?.t ?? 1, 1)
+        return 0...end
+    }
+
+    /// 選取的那一刻：一條淡金色的直線。
+    @ChartContentBuilder
+    private var selectionRule: some ChartContent {
+        if let selectedTime {
+            RuleMark(x: .value("Time", selectedTime))
+                .foregroundStyle(Palette.gold.opacity(0.7))
+                .lineStyle(StrokeStyle(lineWidth: 1))
+        }
+    }
+
+    private func tempoChart(_ log: PerformanceLog) -> some View {
+        chartCard("Tempo", "Your beat against the orchestra. Where the lines part, the orchestra was still catching up.") {
+            Chart {
+                ForEach(Array(log.tempo.enumerated()), id: \.offset) { _, sample in
+                    if let bpm = sample.orchestraBPM {
+                        LineMark(x: .value("Time", sample.t), y: .value("BPM", bpm),
+                                 series: .value("Who", "Orchestra"))
+                            .foregroundStyle(by: .value("Who", "Orchestra"))
+                            .interpolationMethod(.monotone)
+                    }
+                }
+                ForEach(Array(log.beats.enumerated()), id: \.offset) { _, beat in
+                    if let bpm = beat.bpm {
+                        LineMark(x: .value("Time", beat.t), y: .value("BPM", bpm),
+                                 series: .value("Who", "You"))
+                            .foregroundStyle(by: .value("Who", "You"))
+                            .interpolationMethod(.monotone)
+                        PointMark(x: .value("Time", beat.t), y: .value("BPM", bpm))
+                            .foregroundStyle(by: .value("Who", "You"))
+                            .symbolSize(10)
+                    }
+                }
+                ForEach(Array(log.events.enumerated()), id: \.offset) { _, event in
+                    if event.kind == .cutOff {
+                        RuleMark(x: .value("Time", event.t))
+                            .foregroundStyle(Palette.oxblood)
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    }
+                }
+                selectionRule
+            }
+            .chartForegroundStyleScale(["You": Palette.goldLight, "Orchestra": Palette.nickel.opacity(0.6)])
+            .chartXScale(domain: xDomain)
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartXSelection(value: $selectedTime)
+            .timeAxis()
+            .frame(height: 200)
+        }
+    }
+
+    private func offsetChart(_ log: PerformanceLog) -> some View {
+        chartCard("Offset", "Each swing against the nearest orchestra beat. Above the line you were behind, below it ahead. The band is ±60 ms.") {
+            Chart {
+                RectangleMark(xStart: .value("Start", xDomain.lowerBound), xEnd: .value("End", xDomain.upperBound),
+                              yStart: .value("Low", -60), yEnd: .value("High", 60))
+                    .foregroundStyle(Palette.horsehair.opacity(0.05))
+                RuleMark(y: .value("Zero", 0))
+                    .foregroundStyle(Palette.horsehair.opacity(0.25))
+                ForEach(Array(log.beats.enumerated()), id: \.offset) { _, beat in
+                    if let offset = beat.offset {
+                        let ms = offset * 1000
+                        BarMark(x: .value("Time", beat.t), yStart: .value("Zero", 0), yEnd: .value("Offset", ms), width: .fixed(3))
+                            .foregroundStyle(abs(ms) <= 60 ? Palette.goldLight : (ms > 0 ? Palette.oxblood : Palette.forest))
+                            .cornerRadius(1.5)
+                    }
+                }
+                selectionRule
+            }
+            .chartXScale(domain: xDomain)
+            .chartXSelection(value: $selectedTime)
+            .timeAxis()
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel { if let v = value.as(Double.self) { Text("\(Int(v)) ms") } }
+                        .foregroundStyle(Palette.faint)
+                }
+            }
+            .frame(height: 160)
+        }
+    }
+
+    private func motionChart(_ log: PerformanceLog) -> some View {
+        // 太密的話每 2 筆取 1 筆，圖已經看不出差別。
+        let stride = max(1, log.motion.count / 3000)
+        let motion = Swift.stride(from: 0, to: log.motion.count, by: stride).map { log.motion[$0] }
+        return chartCard("Baton", "Vertical force of your hand. Every peak is a beat landing.") {
+            Chart {
+                ForEach(Array(motion.enumerated()), id: \.offset) { _, sample in
+                    LineMark(x: .value("Time", sample.t), y: .value("g", sample.value))
+                        .foregroundStyle(Palette.pearl.opacity(0.7))
+                        .lineStyle(StrokeStyle(lineWidth: 0.8))
+                }
+                ForEach(Array(log.beats.enumerated()), id: \.offset) { _, beat in
+                    PointMark(x: .value("Time", beat.t), y: .value("g", beat.strength))
+                        .foregroundStyle(Palette.goldLight)
+                        .symbolSize(14)
+                }
+                selectionRule
+            }
+            .chartXScale(domain: xDomain)
+            .chartXSelection(value: $selectedTime)
+            .timeAxis()
+            .chartYAxis(.hidden)
+            .frame(height: 120)
+        }
+    }
+
+    private var historyChart: some View {
+        chartCard("Progress", "Every time you conducted this piece.") {
+            Chart {
+                ForEach(history) { item in
+                    if let score = item.score {
+                        LineMark(x: .value("Date", item.date), y: .value("Score", score))
+                            .foregroundStyle(Palette.gold.opacity(0.8))
+                            .interpolationMethod(.monotone)
+                        PointMark(x: .value("Date", item.date), y: .value("Score", score))
+                            .foregroundStyle(item.id == entry.id ? Palette.goldLight : Palette.oldIvory)
+                            .symbolSize(item.id == entry.id ? 60 : 20)
+                    }
+                }
+            }
+            .chartYScale(domain: 0...100)
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day()).foregroundStyle(Palette.faint)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(values: [0, 50, 100]) { _ in
+                    AxisGridLine().foregroundStyle(Palette.hairline)
+                    AxisValueLabel().foregroundStyle(Palette.faint)
+                }
+            }
+            .frame(height: 140)
+        }
+    }
+}
+
+private extension View {
+    /// 時間軸：以「分:秒」標示。
+    func timeAxis() -> some View {
+        chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 5)) { value in
+                AxisGridLine().foregroundStyle(Palette.hairline)
+                AxisValueLabel {
+                    if let t = value.as(Double.self) { Text(ArchiveFormat.duration(max(t, 0))) }
+                }
+                .foregroundStyle(Palette.faint)
+            }
+        }
+        .chartLegend(position: .top, alignment: .leading)
+    }
+}

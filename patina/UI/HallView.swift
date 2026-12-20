@@ -134,7 +134,7 @@ struct HallView: View {
             } label: {
                 Text("Start").frame(maxWidth: .infinity)
             }
-            .buttonStyle(BrushedGoldStyle())
+            .buttonStyle(ViolinVarnishStyle())
         }
     }
 
