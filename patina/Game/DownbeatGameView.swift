@@ -19,9 +19,11 @@ struct DownbeatGameView: View {
                 header
                 Spacer(minLength: 12)
                 scoreBlock
+                    .opacity(game.stage == .ready ? 0 : 1) // 開始前不要從卡片後面露出來
                 Spacer(minLength: 12)
                 DownbeatLane(game: game)
                     .frame(height: 150)
+                    .opacity(game.stage == .ready ? 0 : 1)
                 footer
             }
             .padding(.horizontal, 20)
