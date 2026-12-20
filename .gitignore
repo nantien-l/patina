@@ -9,8 +9,12 @@ screenshots/
 /archive/
 .friday/
 removed-*/
-# 柴六、唐懷瑟、英雄、拉二片段音檔：只留在本機，拍點 json 才進版控
+# 柴六、唐懷瑟、英雄、拉二、布四、仲夏夜、羅密歐、1812 片段音檔：只留在本機，拍點 json 才進版控
 /patina/Clips/T6-*.m4a
 /patina/Clips/W-*.m4a
 /patina/Clips/B3-*.m4a
 /patina/Clips/R2-*.m4a
+/patina/Clips/B4-*.m4a
+/patina/Clips/MD-*.m4a
+/patina/Clips/TRJ-*.m4a
+/patina/Clips/1812-*.m4a
