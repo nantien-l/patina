@@ -6,8 +6,6 @@ import SwiftUI
 struct DownbeatGameView: View {
     @StateObject private var game: DownbeatGame
     @EnvironmentObject private var app: AppModel
-    /// 跑道上要不要畫出拍格（關掉就是「盲打」，只看得到自己揮的點）。
-    @AppStorage("downbeatShowsGuide") private var showsGuide = true
     @State private var isTouching = false
     @FocusState private var focused: Bool
 
@@ -22,7 +20,7 @@ struct DownbeatGameView: View {
                 Spacer(minLength: 12)
                 scoreBlock
                 Spacer(minLength: 12)
-                DownbeatLane(game: game, showsGuide: showsGuide)
+                DownbeatLane(game: game)
                     .frame(height: 150)
                 footer
             }
@@ -143,23 +141,10 @@ struct DownbeatGameView: View {
                 Text("Mini Game").eyebrow()
                 Text("Downbeat").pageTitle()
             }
-            Text("The orchestra plays on its own. Swing only on beat one of every bar. Land on beat two, three or four, or let a downbeat slip by, and the music stops.")
+            Text("The orchestra plays on its own. Swing only on beat one of every bar. Land on beat two, three or four, or let a downbeat slip by, and the music stops. No grid, ears only.")
                 .font(.serif(.body))
                 .foregroundStyle(Palette.horsehair.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
-            Hairline()
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Guide").font(.subheadline).foregroundStyle(Palette.horsehair)
-                    Text(showsGuide ? "Bar lines on the track" : "Blind · ears only")
-                        .font(.caption)
-                        .foregroundStyle(Palette.oldIvory)
-                }
-                Spacer()
-                Toggle("Guide", isOn: $showsGuide)
-                    .labelsHidden()
-                    .tint(Palette.gold)
-            }
             Button {
                 game.start()
             } label: {
@@ -233,11 +218,10 @@ struct DownbeatGameView: View {
     }
 }
 
-/// 跑道：小節從右邊滑過來，經過左邊的判定線。
-/// 金色長條是第 1 拍，暗紅小點是不能碰的其他拍；你揮的每一下留成一顆點。
+/// 跑道：故意不畫拍格，也不提示下一拍在哪裡，只能靠耳朵。
+/// 你揮的每一下在左邊的判定線上留成一顆點，再隨音樂往左滑走。
 private struct DownbeatLane: View {
     @ObservedObject var game: DownbeatGame
-    var showsGuide: Bool
 
     var body: some View {
         TimelineView(.animation(paused: game.stage == .ready)) { _ in
@@ -266,30 +250,6 @@ private struct DownbeatLane: View {
         // 跑道底線
         context.fill(Path(CGRect(x: 0, y: midY - 0.5, width: size.width, height: 1)),
                      with: .color(Palette.horsehair.opacity(0.14)))
-
-        // 拍格
-        if showsGuide, let round = game.round {
-            let meter = round.meter
-            let first = max(Int((position - 1).rounded(.down)), 0)
-            let last = min(Int((position + 2.5).rounded(.up)), round.barCount - 1)
-            if first <= last {
-                for bar in first...last {
-                    for beat in 0..<meter {
-                        let px = x(Double(bar) + Double(beat) / Double(meter))
-                        guard px > -20, px < size.width + 20 else { continue }
-                        if beat == 0 {
-                            let pillar = CGRect(x: px - 3, y: midY - 30, width: 6, height: 60)
-                            context.fill(Path(roundedRect: pillar, cornerRadius: 3), with: .linearGradient(
-                                Gradient(colors: [Palette.goldLight, Palette.goldDeep]),
-                                startPoint: CGPoint(x: px, y: pillar.minY), endPoint: CGPoint(x: px, y: pillar.maxY)))
-                        } else if bar < round.barCount - 1 {
-                            let dot = CGRect(x: px - 3.5, y: midY - 3.5, width: 7, height: 7)
-                            context.fill(Path(ellipseIn: dot), with: .color(Palette.varnishDeep.opacity(0.9)))
-                        }
-                    }
-                }
-            }
-        }
 
         // 判定線
         let lineRect = CGRect(x: hitX - 1, y: midY - 56, width: 2, height: 112)
