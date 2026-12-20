@@ -113,7 +113,11 @@ struct PlayerTestView: View {
     }
 
     private func loadPiecesIfNeeded() {
-        guard pieces.isEmpty else { return }
+        guard pieces.isEmpty else {
+            // 從拍點標記工具回來：那邊可能換過片段。
+            if let id = audio.piece?.id { selectedID = id }
+            return
+        }
         pieces = PieceLibrary.loadAll()
         if let first = pieces.first {
             selectedID = first.id

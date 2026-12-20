@@ -14,6 +14,9 @@ struct ContentView: View {
                        performer: Repertoire.ntuso, onAgain: {}, onChangePiece: {})
                 .background(EbonyBackground())
                 .preferredColorScheme(.dark)
+        } else if DebugScreen.current == .tapper {
+            NavigationStack { BeatTapperView(audio: app.audio) }
+                .preferredColorScheme(.dark)
         } else {
             main
         }
