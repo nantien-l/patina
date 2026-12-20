@@ -45,4 +45,15 @@ struct ClipsTests {
         #expect(piece.performer == "National Taiwan University Symphony Orchestra")
         #expect(DownbeatMeter.unsuitable.contains(piece.id))
     }
+
+    @Test func midsummerUsesIndividualBeats() throws {
+        let pieces = try Self.pieces()
+        let piece = try #require(pieces.first { $0.id == "MD-clip" })
+        
+        #expect(piece.beatMap.beats.count == 121)
+        #expect(piece.beatMap.beatsPerBar == 2)
+        #expect(piece.beatMap.swingsPerBeat == 1)
+        #expect(piece.performer == "National Taiwan University Symphony Orchestra")
+        #expect(DownbeatMeter.unsuitable.contains(piece.id))
+    }
 }
