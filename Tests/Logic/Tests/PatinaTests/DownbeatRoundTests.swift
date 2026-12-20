@@ -53,14 +53,29 @@ struct DownbeatRoundTests {
 
     @Test func missingADownbeatDies() {
         var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
+        // 判定範圍 0.16 秒 + 多等 0.12 秒 = 第 1.28 秒才算漏拍。
         #expect(round.advance(toSourceTime: 1.1) == nil)
-        #expect(round.advance(toSourceTime: 1.2) == .died(.missed(bar: 1)))
+        #expect(round.advance(toSourceTime: 1.26) == nil)
+        #expect(round.advance(toSourceTime: 1.3) == .died(.missed(bar: 1)))
+    }
+
+    @Test func lateReportedSwingStillHits() {
+        // 偵測晚回報：時間已經走到下拍後 0.2 秒，才收到「下拍後 0.15 秒」的那一下。
+        var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
+        #expect(round.advance(toSourceTime: 1.2) == nil)
+        if case .hit(let bar, let offset, _) = round.swing(atSourceTime: 1.15) {
+            #expect(bar == 1)
+            #expect(abs(offset - 0.15) < 1e-9)
+        } else {
+            Issue.record("should hit")
+        }
     }
 
     @Test func warmupForgivesMistakes() {
         var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 1)
         #expect(round.swing(atSourceTime: 1.5) == .warmupSlip)
         #expect(round.advance(toSourceTime: 1.5) == nil)
+        #expect(round.advance(toSourceTime: 3.26) == nil)
         #expect(round.advance(toSourceTime: 3.3) == .died(.missed(bar: 2)))
     }
 
@@ -80,6 +95,8 @@ struct DownbeatRoundTests {
     @Test func pickupAndTailAreIgnored() {
         var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
         #expect(round.swing(atSourceTime: 0.2) == .ignored)
+        // 最後一個下拍在第 19 秒，等晚到的揮拍也過了才換首。
+        #expect(!round.isFinished(atSourceTime: 19.27))
         #expect(round.isFinished(atSourceTime: 19.5))
         #expect(!round.isFinished(atSourceTime: 18.5))
     }

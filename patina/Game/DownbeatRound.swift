@@ -56,6 +56,9 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
 
     /// 「完美」的範圍（真實秒數）。
     static let perfectWindow = 0.06
+    /// 漏拍多等這麼久才判（真實秒數）：揮拍偵測要等動作的峰值過了才回報，
+    /// 最多約晚 0.08 秒，太早判會把「偏晚但有揮中」當成漏拍。
+    static let missGrace = 0.12
 
     init(map: BeatMap, meter: Int, rate: Double = 1, warmupBars: Int? = nil) {
         self.map = map
@@ -98,11 +101,15 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
         min(0.16, beatSeconds(nearBar: bar) * 0.35)
     }
 
-    /// 片段最後一個下拍已經過了（可以換下一首）。
+    /// 過了這個錄音時間，第 bar 小節還沒揮就算漏拍。
+    private func missDeadline(_ bar: Int) -> Double {
+        downbeatTime(bar) + (hitWindow(nearBar: bar) + Self.missGrace) * rate
+    }
+
+    /// 片段最後一個下拍已經過了，也等過晚到的揮拍（可以換下一首）。
     func isFinished(atSourceTime time: Double) -> Bool {
         guard barCount > 0 else { return true }
-        let last = barCount - 1
-        return time > downbeatTime(last) + hitWindow(nearBar: last) * rate + 0.05
+        return time > missDeadline(barCount - 1) + 0.05
     }
 
     // MARK: - 判定
@@ -151,8 +158,7 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
     /// 時間往前走到錄音的第 time 秒：該揮的第 1 拍過了還沒揮，就出局。
     mutating func advance(toSourceTime time: Double) -> Event? {
         guard death == nil else { return nil }
-        while nextBar < barCount,
-              time > downbeatTime(nextBar) + hitWindow(nearBar: nextBar) * rate {
+        while nextBar < barCount, time > missDeadline(nextBar) {
             if nextBar < warmupBars {
                 nextBar += 1
                 continue
