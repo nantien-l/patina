@@ -76,6 +76,17 @@ enum Repertoire {
                     Segment(pieceID: "T6-Dead", label: "Dead"),
                 ]),
              ]),
+        // 演出單位還沒確認，先不寫。
+        Work(id: "tannhauser", composer: "Wagner", title: "Tannhäuser",
+             catalogue: "Overture, WWV 70", shortCatalogue: "Overture · WWV 70",
+             winding: .tannhauser, cloth: Palette.pernambuco, performer: nil,
+             movements: [
+                Movement(numeral: "Ov.", tempo: "Andante maestoso – Allegro", name: "Overture", segments: [
+                    Segment(pieceID: "W-Beggining", label: "Beginning"),
+                    Segment(pieceID: "W-crazy", label: "Crazy"),
+                    Segment(pieceID: "W-ending", label: "Ending"),
+                ]),
+             ]),
         // 節拍器：沒有音樂，測試變速用；流程和樂曲完全一樣。
         Work(id: "tempotest", composer: "Metronome", title: "Tempo Beat Test",
              catalogue: "Click track in 4/4, no music", shortCatalogue: "4/4 · 100 BPM",

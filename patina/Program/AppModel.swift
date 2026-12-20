@@ -75,7 +75,7 @@ final class AppModel: ObservableObject {
     var gamePieces: [Piece] {
         Repertoire.works.flatMap(\.movements).flatMap(\.segments)
             .compactMap { pieces[$0.pieceID] }
-            .filter { $0.id != ClickTrack.piece.id }
+            .filter { $0.id != ClickTrack.piece.id && !DownbeatMeter.unsuitable.contains($0.id) }
     }
 
     /// 先把曲目載進播放器（已經載好就不動）。

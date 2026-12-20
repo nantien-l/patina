@@ -183,7 +183,12 @@ nonisolated enum DownbeatMeter {
         "T6-sadness": 3,                 // Adagio lamentoso 3/4
         "T6-Despair": 3,                 // Andante 3/4
         "T6-Dead": 3,                    // Andante 3/4
+        "W-Beggining": 3,                // Andante maestoso 3/4
+        "W-crazy": 4,                    // Allegro 4/4
     ]
+
+    /// 地圖記的是每一拍、中途又換拍號的片段，分不出哪一點是第一拍，小遊戲不用。
+    static let unsuitable: Set<String> = ["W-ending"]
 
     static func meter(for piece: Piece) -> Int {
         if let m = known[piece.id] { return m }

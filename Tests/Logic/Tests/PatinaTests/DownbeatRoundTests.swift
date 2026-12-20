@@ -102,7 +102,7 @@ struct DownbeatRoundTests {
     }
 
     @Test func everyClipHasAMeterAndBars() throws {
-        for piece in try ClipsTests.pieces() {
+        for piece in try ClipsTests.pieces() where !DownbeatMeter.unsuitable.contains(piece.id) {
             let round = DownbeatRound(map: piece.beatMap, meter: DownbeatMeter.meter(for: piece))
             #expect(round.barCount >= 8, "\(piece.id)")
             #expect(DownbeatMeter.known[piece.id] != nil, "\(piece.id)")
