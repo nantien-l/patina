@@ -81,7 +81,11 @@ struct HomeView: View {
 
     private var topBar: some View {
         HStack {
-            Text("Upbeat").smallCapsLabel(size: 11, color: Palette.gold)
+            HStack(spacing: 10) {
+                PearlEye(diameter: 14)
+                Text("Upbeat").eyebrow()
+            }
+            .accessibilityElement(children: .combine)
             Spacer()
             Button {
                 showsArchive = true
@@ -102,11 +106,7 @@ struct HomeView: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Repertoire")
-                .font(.pingFang(size: 32, weight: .light, relativeTo: .largeTitle))
-                .tracking(1.9)
-                .foregroundStyle(Palette.horsehair)
-                .accessibilityAddTraits(.isHeader)
+            Text("Repertoire").pageTitle()
             Text(featured.first?.performer ?? Repertoire.ntuso)
                 .font(.footnote)
                 .foregroundStyle(Palette.oldIvory)
@@ -119,7 +119,7 @@ struct HomeView: View {
             .foregroundStyle(Palette.oldIvory)
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .lacquerCard()
     }
 
     // MARK: - 作品卡
@@ -150,9 +150,7 @@ struct HomeView: View {
             .padding(.top, 20)
             .padding(.bottom, 6)
         }
-        .background(work.cloth)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Palette.hairline))
+        .lacquerCard(cornerRadius: 26, fill: work.cloth)
         .zoomSource(id: work.id, in: zoom)
     }
 
@@ -249,9 +247,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
         }
-        .background(work.cloth)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.hairline))
+        .lacquerCard(fill: work.cloth)
         .opacity(0.5)
         .accessibilityElement(children: .combine)
     }

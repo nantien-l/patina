@@ -119,8 +119,48 @@ struct EbonyBackground: View {
                     }
                 }
             }
+            // 頂上一盞很暖、很遠的燈，底部沉進暗處：黑檀像放在音樂廳裡
+            .overlay {
+                GeometryReader { geo in
+                    RadialGradient(colors: [Palette.varnishAmber.opacity(0.10), Palette.varnishAmber.opacity(0)],
+                                   center: UnitPoint(x: 0.5, y: -0.08),
+                                   startRadius: 0, endRadius: max(geo.size.width, geo.size.height) * 0.62)
+                }
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, .black.opacity(0.32)], startPoint: .center, endPoint: .bottom)
+            }
             .ignoresSafeArea()
             .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 上漆面板：所有卡片共用
+
+extension View {
+    /// 卡片底：一塊上了漆的深色面板。上緣一道受光的細邊、表面一點漆光、底下柔和的影子。
+    /// 首頁作品卡、場地卡、檔案館、演出細節、空狀態全部用它。
+    func lacquerCard(cornerRadius: CGFloat = 22, fill: Color = Palette.frog) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return self
+            .clipShape(shape)
+            .background {
+                shape.fill(fill)
+                    .overlay(
+                        shape.fill(LinearGradient(colors: [Palette.horsehair.opacity(0.06), .clear],
+                                                  startPoint: .top, endPoint: .init(x: 0.5, y: 0.35)))
+                    )
+                    .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+            }
+            .overlay(shape.strokeBorder(Palette.lacquerEdge, lineWidth: 1))
+    }
+
+    /// 開發者測試頁：系統表單換成黑檀底、漆金強調色，和正式畫面同一個世界。
+    func patinaToolSurface() -> some View {
+        self.scrollContentBackground(.hidden)
+            .background(EbonyBackground())
+            .tint(Palette.gold)
+            .preferredColorScheme(.dark)
     }
 }
 
@@ -238,64 +278,8 @@ struct GlassIconStyle: ButtonStyle {
     }
 }
 
-/// 主要按鈕：拉絲金，像弓根的金鑲件。
-struct BrushedGoldStyle: ButtonStyle {
-    var height: CGFloat = 56
-
-    func makeBody(configuration: Configuration) -> some View {
-        BrushedGoldButton(configuration: configuration, height: height)
-    }
-}
-
-private struct BrushedGoldButton: View {
-    let configuration: ButtonStyleConfiguration
-    let height: CGFloat
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        configuration.label
-            .font(.headline)
-            .tracking(1.4)
-            .foregroundStyle(Palette.onGold)
-            .padding(.horizontal, 26)
-            .frame(minHeight: height)
-            .background { BrushedMetal() }
-            .clipShape(Capsule())
-            .overlay(
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.0)],
-                                   startPoint: .top, endPoint: .center),
-                    lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
-            .contentShape(Capsule())
-            .brightness(configuration.isPressed ? -0.06 : 0)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(isEnabled ? 1 : 0.4)
-            .animation(.spring(duration: 0.25), value: configuration.isPressed)
-    }
-}
-
-/// 拉絲金屬：金色漸層上一道道極細的橫向拉絲。
-private struct BrushedMetal: View {
-    var body: some View {
-        Palette.brushedGold
-            .overlay {
-                Canvas { context, size in
-                    var random = SeededRandom(seed: 42)
-                    var y: CGFloat = 0
-                    while y < size.height {
-                        let light = random.next() > 0.5
-                        context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 0.5)),
-                                     with: .color((light ? Color.white : .black).opacity(0.03 + random.next() * 0.05)))
-                        y += 1 + random.next() * 1.5
-                    }
-                }
-            }
-    }
-}
-
-/// 主要按鈕：琥珀橘琴漆，像古典小提琴的溫潤質感。
+/// 主要按鈕（全 App 唯一一種）：琥珀橘琴漆，和指揮台的楓木背板同一層漆。
+/// 上台、收拍、從頭、存到照片都是它；次要動作用玻璃膠囊。
 struct ViolinVarnishStyle: ButtonStyle {
     var height: CGFloat = 56
 
@@ -359,6 +343,26 @@ private struct VarnishedWood: View {
                                        with: .color(color.opacity(opacity)),
                                        lineWidth: 0.5 + random.next() * 0.3)
                         y += 1.5 + random.next() * 1.5
+                    }
+                }
+            }
+            .overlay {
+                // 虎紋：斜斜的亮暗帶，像指揮台背板縮小成一片
+                Canvas { context, size in
+                    var random = SeededRandom(seed: 7)
+                    var x: CGFloat = -size.height
+                    while x < size.width + size.height {
+                        let width = 2 + random.next() * 5
+                        var band = Path()
+                        band.move(to: CGPoint(x: x, y: size.height))
+                        band.addLine(to: CGPoint(x: x + size.height * 0.35, y: 0))
+                        band.addLine(to: CGPoint(x: x + size.height * 0.35 + width, y: 0))
+                        band.addLine(to: CGPoint(x: x + width, y: size.height))
+                        band.closeSubpath()
+                        let isLight = random.next() > 0.45
+                        context.fill(band, with: .color((isLight ? Color(hex: 0xFFE2B0) : Palette.varnishDeep)
+                                                        .opacity(0.05 + random.next() * 0.07)))
+                        x += width + 3 + random.next() * 6
                     }
                 }
             }

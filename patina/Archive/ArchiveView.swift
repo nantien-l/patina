@@ -44,12 +44,8 @@ struct ArchiveView: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Archive").smallCapsLabel(size: 11, color: Palette.gold)
-            Text("Past Performances")
-                .font(.pingFang(size: 30, weight: .light, relativeTo: .largeTitle))
-                .tracking(1.6)
-                .foregroundStyle(Palette.horsehair)
-                .accessibilityAddTraits(.isHeader)
+            Text("Archive").eyebrow()
+            Text("Past Performances").pageTitle()
         }
     }
 
@@ -64,7 +60,7 @@ struct ArchiveView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .lacquerCard()
     }
 
     private var summary: some View {
@@ -76,7 +72,7 @@ struct ArchiveView: View {
             summaryCell("Best", entries.compactMap(\.score).max().map(String.init) ?? "—")
         }
         .padding(.vertical, 16)
-        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .lacquerCard()
     }
 
     private func summaryCell(_ title: String, _ value: String) -> some View {
@@ -120,9 +116,7 @@ struct ArchiveView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(program?.work.composer ?? "").smallCapsLabel(size: 10)
                 Text(program.map { "\($0.work.title) · \($0.movementTitle)" } ?? group.pieceID)
-                    .font(.pingFang(size: 20, weight: .light, relativeTo: .title3))
-                    .tracking(1.2)
-                    .foregroundStyle(Palette.horsehair)
+                    .sectionTitle(size: 20)
                 if group.entries.count >= 2 {
                     ScoreSparkline(entries: Array(group.entries.reversed()))
                         .frame(height: 36)
@@ -146,8 +140,7 @@ struct ArchiveView: View {
                 }
             }
         }
-        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .lacquerCard()
     }
 
     private func row(_ entry: PerformanceEntry, isBest: Bool) -> some View {

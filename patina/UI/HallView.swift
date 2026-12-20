@@ -13,11 +13,8 @@ struct HallView: View {
         VStack(alignment: .leading, spacing: 22) {
             header
             Text("Venue")
-                .font(.pingFang(size: 28, weight: .light, relativeTo: .title))
-                .tracking(1.7)
-                .foregroundStyle(Palette.horsehair)
+                .pageTitle()
                 .padding(.horizontal, 20)
-                .accessibilityAddTraits(.isHeader)
 
             venues
             pageDots
@@ -55,9 +52,7 @@ struct HallView: View {
         VStack(alignment: .leading, spacing: 2) {
             if let program {
                 Text("\(program.work.title) · \(program.movement.numeral)\(program.segment.label.map { " \($0)" } ?? "")")
-                    .font(.smallCaps(size: 11))
-                    .tracking(3)
-                    .foregroundStyle(Palette.oldIvory)
+                    .eyebrow()
                 Text(program.movement.tempo)
                     .font(.serif(.callout))
                     .foregroundStyle(Palette.horsehair)
@@ -100,7 +95,7 @@ struct HallView: View {
         HStack(spacing: 8) {
             ForEach(Venue.allCases) { venue in
                 Capsule()
-                    .fill(selected == venue ? Palette.nickel : Palette.horsehair.opacity(0.3))
+                    .fill(selected == venue ? Palette.gold : Palette.horsehair.opacity(0.3))
                     .frame(width: selected == venue ? 18 : 6, height: 6)
             }
         }
@@ -155,7 +150,7 @@ private struct VenueCard: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: 16) {
-            VenueSketch(venue: venue, ink: isSelected ? Palette.nickel : Palette.horsehair.opacity(0.85))
+            VenueSketch(venue: venue, ink: isSelected ? Palette.horsehair : Palette.horsehair.opacity(0.7))
                 .aspectRatio(266 / 230, contentMode: .fit)
                 .frame(maxWidth: .infinity)
             Text(venue.name)
@@ -170,15 +165,15 @@ private struct VenueCard: View {
         .padding(.top, 18)
         .padding(.bottom, 24)
         .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(isSelected
-                      ? AnyShapeStyle(LinearGradient(colors: [Palette.pernambucoLight, Palette.pernambucoDeep],
-                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                      : AnyShapeStyle(Color(hex: 0x1A1612)))
+            // 選中的場地：深蘇木上一層漆；其他的是一般的上漆面板
+            LinearGradient(colors: [Palette.pernambucoLight, Palette.pernambucoDeep],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .opacity(isSelected ? 1 : 0)
         }
+        .lacquerCard(cornerRadius: 28)
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(isSelected ? Palette.nickel.opacity(0.5) : Palette.hairline, lineWidth: 1)
+                .strokeBorder(Palette.gold.opacity(isSelected ? 0.55 : 0), lineWidth: 1)
         )
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .accessibilityElement(children: .ignore)

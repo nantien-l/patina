@@ -90,8 +90,10 @@ struct FinaleView: View {
             VStack(spacing: 0) {
                 statRow("Tempo") {
                     if let bpm = record.averageBPM {
-                        Text(TempoName.name(forBPM: bpm)).italic()
-                            + Text("  ♩ = \(Int(bpm.rounded()))").font(.serif(.subheadline)).foregroundColor(Palette.oldIvory)
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text(TempoName.name(forBPM: bpm)).italic()
+                            Text("  ♩ = \(Int(bpm.rounded()))").font(.serif(.subheadline)).foregroundColor(Palette.oldIvory)
+                        }
                     } else {
                         Text("—")
                     }
@@ -103,8 +105,10 @@ struct FinaleView: View {
                     Text(durationText).monospacedDigit()
                 }
                 statRow("Varnish", isLast: true) {
-                    Text(VarnishName.name(for: varnish))
-                        + Text("  · \(VarnishName.coats(coats))").font(.serif(.subheadline)).foregroundColor(Palette.oldIvory)
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(VarnishName.name(for: varnish))
+                        Text("  · \(VarnishName.coats(coats))").font(.serif(.subheadline)).foregroundColor(Palette.oldIvory)
+                    }
                 }
             }
             .padding(.horizontal, 12)
@@ -120,7 +124,7 @@ struct FinaleView: View {
                     Button(action: onAgain) {
                         Text("Restart").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(BrushedGoldStyle())
+                    .buttonStyle(ViolinVarnishStyle())
                     shareButton
                 }
                 Button(action: onChangePiece) {

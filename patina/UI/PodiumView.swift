@@ -296,7 +296,7 @@ struct PodiumView: View {
                 Label(paused ? "Resume" : "Cut off", systemImage: paused ? "play" : "hand.raised")
                     .padding(.horizontal, 4)
             }
-            .buttonStyle(BrushedGoldStyle(height: 56))
+            .buttonStyle(ViolinVarnishStyle(height: 56))
             .disabled(!(paused || isScheduled))
             
             Button {

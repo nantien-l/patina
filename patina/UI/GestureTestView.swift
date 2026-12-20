@@ -37,6 +37,7 @@ struct GestureTestView: View {
         }
         .padding()
         .navigationTitle("揮拍測試")
+        .patinaToolSurface()
         .sensoryFeedback(.impact(weight: .medium), trigger: detector.beatCount)
         .onAppear {
             detector.onBeat = { _ in

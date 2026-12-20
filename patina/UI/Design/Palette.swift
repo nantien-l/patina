@@ -15,10 +15,10 @@ enum Palette {
     static let faint = Color(hex: 0x8E8472)
     /// 鎳銀：細線、玻璃。
     static let nickel = Color(hex: 0xB9B6AE)
-    /// 拉絲金：主要按鈕。
-    static let gold = Color(hex: 0xA3854C)
-    static let goldLight = Color(hex: 0xB39558)
-    static let goldDeep = Color(hex: 0x86693A)
+    /// 漆金：強調色（小標、樂章編號、最佳紀錄）。比舊的拉絲金暖一點，和琥珀琴漆同一家族。
+    static let gold = Color(hex: 0xC2914F)
+    static let goldLight = Color(hex: 0xDCAA67)
+    static let goldDeep = Color(hex: 0x8F5E2E)
     /// 金色按鈕上的字。
     static let onGold = Color(hex: 0x1A1408)
     /// 珍珠母：指揮光點與預備拍小點。
@@ -56,6 +56,9 @@ enum Palette {
 
     /// 卡片與表格的細線。
     static let hairline = horsehair.opacity(0.12)
+    /// 上漆面板的邊：上緣受光，下緣幾乎看不見。
+    static let lacquerEdge = LinearGradient(colors: [horsehair.opacity(0.22), horsehair.opacity(0.06), horsehair.opacity(0.03)],
+                                            startPoint: .top, endPoint: .bottom)
 
     static let brushedGold = LinearGradient(colors: [goldLight, goldDeep], startPoint: .top, endPoint: .bottom)
 }
@@ -109,6 +112,26 @@ extension Font {
 }
 
 extension Text {
+    /// 一頁的大標題（Repertoire、Venue、Past Performances），全 App 同一個字級。
+    func pageTitle() -> some View {
+        self.font(.pingFang(size: 34, weight: .light, relativeTo: .largeTitle))
+            .tracking(1.8)
+            .foregroundStyle(Palette.horsehair)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// 卡片或區塊的標題（曲名、檔案館分組）。
+    func sectionTitle(size: CGFloat = 22) -> some View {
+        self.font(.pingFang(size: size, weight: .light, relativeTo: .title2))
+            .tracking(1.2)
+            .foregroundStyle(Palette.horsehair)
+    }
+
+    /// 頁首的漆金小標（UPBEAT、ARCHIVE…），每一頁最上面都是它。
+    func eyebrow(size: CGFloat = 11) -> some View {
+        smallCapsLabel(size: size, color: Palette.gold)
+    }
+
     /// 全大寫寬字距的小標籤，例如「DVOŘÁK · SYMPHONY NO. 9」。
     func smallCapsLabel(size: CGFloat = 11, color: Color = Palette.oldIvory) -> some View {
         self.font(.smallCaps(size: size))

@@ -56,6 +56,7 @@ struct BeatTapperView: View {
         }
         .padding()
         .navigationTitle("拍點標記")
+        .patinaToolSurface()
         .onAppear {
             if let map = audio.beatMap, audio.piece?.isPlaceholder == false {
                 beatsPerBar = map.beatsPerBar
@@ -235,6 +236,7 @@ struct BeatTapperView: View {
                 }
             }
             .navigationTitle("試聽與匯出")
+            .patinaToolSurface()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { showResult = false }

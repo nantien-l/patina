@@ -31,6 +31,7 @@ struct PlayerTestView: View {
             }
         }
         .navigationTitle("PATINA 測試台")
+        .patinaToolSurface()
         .onAppear(perform: loadPiecesIfNeeded)
         .onChange(of: selectedID) { _, id in
             guard let p = pieces.first(where: { $0.id == id }), p.id != audio.piece?.id else { return }

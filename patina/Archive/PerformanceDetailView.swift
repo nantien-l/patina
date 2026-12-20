@@ -64,9 +64,7 @@ struct PerformanceDetailView: View {
                     .smallCapsLabel(size: 10)
             }
             Text(program.map { "\($0.work.title) · \($0.movementTitle)" } ?? entry.pieceID)
-                .font(.pingFang(size: 26, weight: .light, relativeTo: .title))
-                .tracking(1.4)
-                .foregroundStyle(Palette.horsehair)
+                .sectionTitle(size: 26)
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.date, format: .dateTime.year().month(.wide).day().hour().minute())
                     .font(.footnote)
@@ -104,7 +102,7 @@ struct PerformanceDetailView: View {
                     Button { saveToPhotos(url) } label: {
                         Label("Save to Photos", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(BrushedGoldStyle())
+                    .buttonStyle(ViolinVarnishStyle())
                     ShareLink(item: url) {
                         Label("Share", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
                     }
@@ -130,7 +128,7 @@ struct PerformanceDetailView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .lacquerCard()
         }
     }
 
@@ -170,7 +168,7 @@ struct PerformanceDetailView: View {
             Hairline(color: Palette.hairline)
             summaryLine("clock", "Length", "\(ArchiveFormat.duration(log.duration)), \(log.beats.count) beats")
         }
-        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .lacquerCard()
     }
 
     private func summaryLine(_ icon: String, _ title: String, _ text: String) -> some View {
@@ -254,7 +252,7 @@ struct PerformanceDetailView: View {
             stat("Duration", ArchiveFormat.duration(log.duration), "\(log.beats.count) beats")
         }
         .padding(.vertical, 6)
-        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .lacquerCard()
     }
 
     private func biasText(_ bias: Double?) -> String {
@@ -318,7 +316,7 @@ struct PerformanceDetailView: View {
                 .foregroundStyle(Palette.faint)
         }
         .padding(16)
-        .background(Palette.frog, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .lacquerCard()
     }
 
     private var xDomain: ClosedRange<Double> {
