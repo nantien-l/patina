@@ -178,6 +178,11 @@ nonisolated enum DownbeatMeter {
         "Dvorak-9-mov1-clip2-end": 2,    // Allegro molto 2/4
         "Dvorak-9-mov2-clip1": 4,        // Largo 4/4
         "Dvorak-9-mov4-theEpicOne": 4,   // Allegro con fuoco 4/4
+        "T6-madness": 4,                 // Allegro vivo 4/4
+        "T6-mercy": 4,                   // Andante 4/4
+        "T6-sadness": 3,                 // Adagio lamentoso 3/4
+        "T6-Despair": 3,                 // Andante 3/4
+        "T6-Dead": 3,                    // Andante 3/4
     ]
 
     static func meter(for piece: Piece) -> Int {

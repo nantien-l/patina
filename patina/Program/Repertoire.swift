@@ -64,7 +64,18 @@ enum Repertoire {
              winding: .eroica, cloth: Palette.frog, performer: ntuso, movements: []),
         Work(id: "pathetique", composer: "Tchaikovsky", title: "Pathétique",
              catalogue: "Symphony No. 6 in B minor, Op. 74", shortCatalogue: "No. 6 · Op. 74",
-             winding: .pathetique, cloth: Palette.oxblood, performer: ntuso, movements: []),
+             winding: .pathetique, cloth: Palette.oxblood, performer: ntuso,
+             movements: [
+                Movement(numeral: "I.", tempo: "Adagio – Allegro non troppo", name: "1st Movement", segments: [
+                    Segment(pieceID: "T6-madness", label: "Madness"),
+                    Segment(pieceID: "T6-mercy", label: "Mercy"),
+                ]),
+                Movement(numeral: "IV.", tempo: "Adagio lamentoso", name: "4th Movement", segments: [
+                    Segment(pieceID: "T6-sadness", label: "Sadness"),
+                    Segment(pieceID: "T6-Despair", label: "Despair"),
+                    Segment(pieceID: "T6-Dead", label: "Dead"),
+                ]),
+             ]),
         // 節拍器：沒有音樂，測試變速用；流程和樂曲完全一樣。
         Work(id: "tempotest", composer: "Metronome", title: "Tempo Beat Test",
              catalogue: "Click track in 4/4, no music", shortCatalogue: "4/4 · 100 BPM",

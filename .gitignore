@@ -5,3 +5,5 @@ screenshots/
 /*.m4a
 .friday/
 removed-*/
+# 柴六片段音檔：只留在本機，拍點 json 才進版控
+/patina/Clips/T6-*.m4a
