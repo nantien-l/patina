@@ -3,6 +3,10 @@ screenshots/
 # 不進版控
 /*.mp3
 /*.m4a
+# 原始錄音：full/ 是完整錄音，clips/ 是剪好的原始片段
+/recordings/
+# 換下來的舊檔
+/archive/
 .friday/
 removed-*/
 # 柴六、唐懷瑟、英雄片段音檔：只留在本機，拍點 json 才進版控
