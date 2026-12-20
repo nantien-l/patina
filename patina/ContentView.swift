@@ -32,6 +32,8 @@ struct ContentView: View {
                             .zoomTransition(id: Repertoire.locate(pieceID)?.work.id ?? pieceID, in: zoom)
                     case .podium(let pieceID):
                         PodiumView(pieceID: pieceID, audio: app.audio)
+                    case .downbeatGame:
+                        DownbeatGameView(audio: app.audio, pieces: app.gamePieces)
                     }
                 }
         }

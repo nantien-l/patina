@@ -1,10 +1,12 @@
 import SwiftUI
 import Combine
 
-/// 正式流程的路線：選曲 → 場地 → 指揮台（曲終在指揮台上浮出）。
+/// 正式流程的路線：選曲 → 場地 → 指揮台（曲終在指揮台上浮出）；另外從首頁進小遊戲。
 nonisolated enum Route: Hashable, Sendable {
     case hall(pieceID: String)
     case podium(pieceID: String)
+    /// 「抓第一拍」小遊戲。
+    case downbeatGame
 }
 
 /// 整個 App 共用的狀態：播放器、讀進來的曲目、導覽路徑和演出設定。
@@ -67,6 +69,13 @@ final class AppModel: ObservableObject {
     /// 演出單位：曲目 json 有寫就用 json 的。
     func performer(for program: Repertoire.Program) -> String? {
         pieces[program.segment.pieceID]?.performer ?? program.work.performer
+    }
+
+    /// 小遊戲輪流播的片段：節目單上有音檔的樂曲（不含節拍器）。
+    var gamePieces: [Piece] {
+        Repertoire.works.flatMap(\.movements).flatMap(\.segments)
+            .compactMap { pieces[$0.pieceID] }
+            .filter { $0.id != ClickTrack.piece.id }
     }
 
     /// 先把曲目載進播放器（已經載好就不動）。
