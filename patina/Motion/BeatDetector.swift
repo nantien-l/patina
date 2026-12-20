@@ -12,6 +12,8 @@ nonisolated struct ConductorBeat: Equatable, Sendable {
     var strength: Double
     /// 是不是用點擊 / 鍵盤模擬的。
     var isSimulated: Bool
+    /// 這一下往下揮了多遠（公尺，估計值），控制音量用：揮得越大越大聲。模擬的拍沒有。
+    var amplitude: Double? = nil
 }
 
 /// 揮拍偵測：把手機當指揮棒，找出每一下「打到底」的瞬間。
@@ -77,6 +79,9 @@ final class BeatDetector: ObservableObject {
     private var lastSampleTime: Double?
     /// 手往下的速度至少要這麼快，煞住時才算一拍。
     private let minimumDownSpeed = 0.15
+    /// 這一趟往下揮了多遠（公尺，估計值）。只用來控制音量，不影響拍點判斷。
+    private var strokeLength = 0.0
+    private var movingDown = false
     /// 最近幾拍的時間（畫圖、算速度用）。
     private(set) var beatTimes: [Double] = []
 
@@ -165,6 +170,12 @@ final class BeatDetector: ObservableObject {
         downVelocity += -filtered * 9.81 * dt
         downVelocity *= exp(-dt / 0.6)
         recentDownSpeed = max(downVelocity, recentDownSpeed - 1.5 * dt)
+        // 揮拍幅度：手開始往下時歸零，把往下的速度累加成距離。
+        if downVelocity > 0 {
+            if !movingDown { strokeLength = 0 }
+            strokeLength += downVelocity * dt
+        }
+        movingDown = downVelocity > 0
 
         if !inPeak {
             if filtered > threshold,
@@ -183,7 +194,9 @@ final class BeatDetector: ObservableObject {
             inPeak = false
             downVelocity = 0
             recentDownSpeed = 0
-            emit(ConductorBeat(time: peakTime, strength: peakValue, isSimulated: false))
+            movingDown = false
+            emit(ConductorBeat(time: peakTime, strength: peakValue, isSimulated: false,
+                               amplitude: strokeLength))
         }
     }
 
@@ -230,6 +243,8 @@ final class BeatDetector: ObservableObject {
         peakValue = 0
         downVelocity = 0
         recentDownSpeed = 0
+        strokeLength = 0
+        movingDown = false
         lastSampleTime = nil
     }
 

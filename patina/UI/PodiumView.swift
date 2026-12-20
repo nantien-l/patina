@@ -109,12 +109,14 @@ struct PodiumView: View {
             app.prepare(pieceID: pieceID)
             conductor.countInBeats = app.countInBeats
             conductor.followsTempo = app.followsTempo
+            conductor.followsDynamics = app.followsDynamics
             conductor.start()
             focused = true
         }
         .onDisappear { conductor.stop() }
         .onChange(of: app.countInBeats) { _, value in conductor.countInBeats = value }
         .onChange(of: app.followsTempo) { _, value in conductor.followsTempo = value }
+        .onChange(of: app.followsDynamics) { _, value in conductor.followsDynamics = value }
         .sheet(isPresented: $showsSettings) {
             SettingsView(showsDeveloper: false)
         }

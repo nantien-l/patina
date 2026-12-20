@@ -56,6 +56,9 @@ final class AudioManager: ObservableObject {
         didSet { applyVenue() }
     }
 
+    /// 樂團的音量（0–1），揮拍幅度控制的強弱。只影響音樂，不影響提示音和收拍淡出。
+    private(set) var musicVolume: Float = 1
+
     /// 手動延遲補償（秒）。藍牙耳機延遲很大，可以用這個微調。
     @Published var latencyAdjustment: Double = 0
 
@@ -64,6 +67,8 @@ final class AudioManager: ObservableObject {
     private var playToken = 0
     /// 正在進行的速度滑動；停下、收拍或重新起奏時取消。
     private var glideTask: Task<Void, Never>?
+    /// 正在進行的音量漸變。
+    private var volumeTask: Task<Void, Never>?
     private var clickSounds: (downbeat: AVAudioPCMBuffer, beat: AVAudioPCMBuffer)?
 
     // 播放時鐘：在真實時間 anchorHost 那一刻，錄音正被「送出」到 anchorSource 秒。
@@ -204,6 +209,42 @@ final class AudioManager: ObservableObject {
     private func cancelGlide() {
         glideTask?.cancel()
         glideTask = nil
+    }
+
+    // MARK: - 強弱
+
+    /// 用 seconds 秒把音樂音量柔和地變到 volume（以 dB 線性變化，聽起來均勻）。
+    /// 變到一半又呼叫，就從當下的音量轉向新目標。seconds 為 0 時立刻設定。
+    func fadeMusic(to volume: Double, over seconds: Double) {
+        volumeTask?.cancel()
+        volumeTask = nil
+        let target = Float(min(max(volume, 0.001), 1))
+        guard seconds > 0, abs(target - musicVolume) > 0.001 else {
+            setMusicVolume(target)
+            return
+        }
+        let from = log10(Double(max(musicVolume, 0.001)))
+        let to = log10(Double(target))
+        let start = Self.now()
+        volumeTask = Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled, let self else { return }
+                let progress = min((Self.now() - start) / seconds, 1)
+                // 頭尾放慢（smoothstep），轉折不會有稜角。
+                let eased = progress * progress * (3 - 2 * progress)
+                self.setMusicVolume(Float(pow(10, from + (to - from) * eased)))
+                if progress >= 1 {
+                    self.volumeTask = nil
+                    return
+                }
+            }
+        }
+    }
+
+    private func setMusicVolume(_ volume: Float) {
+        musicVolume = volume
+        player.volume = volume
     }
 
     // MARK: - 播放

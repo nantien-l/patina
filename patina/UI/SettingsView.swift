@@ -16,6 +16,7 @@ struct SettingsView: View {
                         Text("2").tag(2)
                     }
                     Toggle("Tempo Follow", isOn: $app.followsTempo)
+                    Toggle("Dynamics", isOn: $app.followsDynamics)
                 } header: {
                     Text("Conducting")
                 }

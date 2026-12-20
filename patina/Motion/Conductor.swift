@@ -16,6 +16,8 @@ nonisolated struct PerformanceRecord: Equatable, Sendable {
 /// - 起奏：先揮預備拍（預設 2 下）。用預備拍的間隔算出你要的速度，
 ///   預測下一下落在什麼時候，音樂提前排好在那一刻響起，所以不會慢半拍。
 /// - 演奏中：每揮一下，樂團的速度就往你的速度靠（不揮的話，樂團照目前速度繼續演奏）。
+/// - 強弱：揮得越大越大聲、越小越小聲（預備拍的大小當作中強，算式在 `DynamicsFollower`）。
+///   和變速是分開的兩層，關掉其中一個不影響另一個。
 /// - 收拍（按鈕）：樂團淡出停下；再給預備拍，就從停下的地方接下去。
 final class Conductor: ObservableObject {
     enum Phase: Equatable {
@@ -36,6 +38,13 @@ final class Conductor: ObservableObject {
     @Published var startBeat = 0
     /// 開著：演奏中樂團會跟著你的速度變快變慢。
     @Published var followsTempo = true
+    /// 開著：揮得越大樂團越大聲。關掉時音量回到錄音原本的大小。
+    @Published var followsDynamics = true {
+        didSet {
+            guard followsDynamics != oldValue else { return }
+            audio.fadeMusic(to: followsDynamics ? dynamics.volume : 1, over: 0.3)
+        }
+    }
 
     /// 最近一次指揮拍和樂團拍點差幾秒：正數 = 你比樂團晚，負數 = 你比樂團早。
     @Published private(set) var lastOffset: Double?
@@ -50,6 +59,9 @@ final class Conductor: ObservableObject {
     let detector = BeatDetector()
 
     private var countIn: [Double] = []
+    /// 預備拍每一下的幅度，起奏時拿來當「中強」的基準。
+    private var countInAmplitudes: [Double] = []
+    private var dynamics = DynamicsFollower()
     /// 你的速度和樂團的倍率；起奏時建立，收拍後留著給續奏用。
     private var follower: TempoFollower?
     /// 上一下指揮拍的時間。
@@ -84,7 +96,10 @@ final class Conductor: ObservableObject {
         // 先離開演奏狀態，停下音樂才不會被當成曲終
         phase = .ready
         countIn = []
+        countInAmplitudes = []
         audio.stop()
+        // 離開指揮台後，其他頁面用原本的音量播放。
+        audio.fadeMusic(to: 1, over: 0)
     }
 
     /// 模擬器 / 沒感測器時：點畫面或按空白鍵當作一拍。
@@ -143,21 +158,26 @@ final class Conductor: ObservableObject {
         guard finale == nil else { return } // 曲終畫面上揮拍不起奏
         switch phase {
         case .ready, .countingIn, .paused:
-            countInBeat(at: beat.time)
+            countInBeat(at: beat.time, amplitude: beat.amplitude)
         case .scheduled(let entry):
             // 下拍前一點點的揮拍就是「下拍本身」，也算進來。更早的忽略。
             guard beat.time > entry - 0.25 else { return }
             measureOffset(at: beat.time)
             followTempo(at: beat.time)
+            followDynamics(beat)
         }
     }
 
     // MARK: - 起奏
 
-    private func countInBeat(at time: Double) {
+    private func countInBeat(at time: Double, amplitude: Double?) {
         // 預備拍之間停太久（超過 2.5 秒），就重新開始數。
-        if let last = countIn.last, time - last > 2.5 { countIn = [] }
+        if let last = countIn.last, time - last > 2.5 {
+            countIn = []
+            countInAmplitudes = []
+        }
         countIn.append(time)
+        if let amplitude { countInAmplitudes.append(amplitude) }
         if countIn.count > countInBeats {
             // 預備拍數為 0：這一下本身就是下拍，馬上進來。
             enter(now: time)
@@ -179,7 +199,12 @@ final class Conductor: ObservableObject {
             offsetSamples = []
             playedSeconds = 0
             finale = nil
+            // 新的一次演出：預備拍的大小就是中強，從中強開始。續奏則沿用停下前的強弱。
+            dynamics = DynamicsFollower()
+            dynamics.calibrate(with: countInAmplitudes)
+            audio.fadeMusic(to: followsDynamics ? dynamics.volume : 1, over: 0)
         }
+        countInAmplitudes = []
         let recordedGap = 60 / map.recordedBPM(atBeat: entryBeat) // 錄音一拍（地圖單位）幾秒
 
         // 兩下以上的預備拍才量得到你的速度；不然先用錄音原速。
@@ -256,6 +281,17 @@ final class Conductor: ObservableObject {
             audio.glide(to: next.rate, over: next.glideSeconds)
         }
         follower = next
+    }
+
+    // MARK: - 強弱
+
+    /// 每揮一下，依幅度更新音量目標，並用大約半拍到一拍的時間柔和地變過去。
+    /// 模擬的拍（點螢幕、空白鍵）沒有幅度，音量不變。
+    private func followDynamics(_ beat: ConductorBeat) {
+        guard let amplitude = beat.amplitude, dynamics.measure(amplitude: amplitude),
+              followsDynamics else { return }
+        let gap = follower?.gap ?? 0.6
+        audio.fadeMusic(to: dynamics.volume, over: min(max(gap * 0.9, 0.25), 0.9))
     }
 
     /// 比較你這一下和樂團最近的拍點（含細分拍）差多少。

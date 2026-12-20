@@ -41,5 +41,30 @@ enum AudioManager { static func now() -> Double { 0 } }
         interrupted.process(up: 0, time: 1)
         precondition(interrupted.beatCount == 0)
         print("Stale peaks after interruption:", interrupted.beatCount)
+
+        // 揮拍幅度：同樣的速度，揮得大（加速度大一倍）量到的幅度要比較大；拍點數不變。
+        func amplitudes(scale: Double) -> [Double] {
+            let sensor = detector()
+            var sizes: [Double] = []
+            sensor.onBeat = { if let a = $0.amplitude { sizes.append(a) } }
+            for i in 0..<500 {
+                let t = Double(i) / 100
+                let phase = t.truncatingRemainder(dividingBy: 0.5)
+                let up = phase < 0.1 ? -0.45 : phase < 0.18 ? 0.65 : 0
+                sensor.process(up: up * scale + 0.025 * sin(t * 171), time: t)
+            }
+            precondition(sensor.beatCount == 10)
+            return sizes
+        }
+        let small = amplitudes(scale: 1), big = amplitudes(scale: 2)
+        let mean = { (xs: [Double]) in xs.reduce(0, +) / Double(xs.count) }
+        print("Stroke size small / big:", mean(small), mean(big))
+        precondition(small.count == 10 && big.count == 10)
+        precondition(mean(big) > mean(small) * 1.6)
+        var simulated: ConductorBeat?
+        let tapper = detector()
+        tapper.onBeat = { simulated = $0 }
+        tapper.simulateBeat(at: 1)
+        precondition(simulated?.amplitude == nil)
     }
 }

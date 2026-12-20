@@ -23,6 +23,10 @@ final class AppModel: ObservableObject {
     @Published var followsTempo: Bool {
         didSet { UserDefaults.standard.set(followsTempo, forKey: Keys.followsTempo) }
     }
+    /// 揮得越大樂團越大聲。
+    @Published var followsDynamics: Bool {
+        didSet { UserDefaults.standard.set(followsDynamics, forKey: Keys.followsDynamics) }
+    }
     @Published var venue: Venue {
         didSet {
             audio.venue = venue
@@ -33,6 +37,7 @@ final class AppModel: ObservableObject {
     private enum Keys {
         static let countIn = "countInBeats"
         static let followsTempo = "followsTempo"
+        static let followsDynamics = "followsDynamics"
         static let venue = "venue"
     }
 
@@ -40,6 +45,7 @@ final class AppModel: ObservableObject {
         let defaults = UserDefaults.standard
         countInBeats = defaults.object(forKey: Keys.countIn) as? Int ?? 2
         followsTempo = defaults.object(forKey: Keys.followsTempo) as? Bool ?? true
+        followsDynamics = defaults.object(forKey: Keys.followsDynamics) as? Bool ?? true
         venue = Venue(rawValue: defaults.string(forKey: Keys.venue) ?? "") ?? .concertHall
         audio.venue = venue
         let loaded = PieceLibrary.loadAll().filter { !$0.isPlaceholder }

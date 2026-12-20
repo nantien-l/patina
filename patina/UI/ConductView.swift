@@ -202,6 +202,7 @@ struct ConductView: View {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Toggle("跟著我變速", isOn: $conductor.followsTempo)
+                Toggle("揮大聲大、揮小聲小", isOn: $conductor.followsDynamics)
                 Picker("起奏", selection: $conductor.countInBeats) {
                     Text("揮下去就進來").tag(0)
                     Text("1 下預備（用錄音原速）").tag(1)
