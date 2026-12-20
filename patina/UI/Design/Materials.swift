@@ -347,26 +347,6 @@ private struct VarnishedWood: View {
                 }
             }
             .overlay {
-                // 虎紋：斜斜的亮暗帶，像指揮台背板縮小成一片
-                Canvas { context, size in
-                    var random = SeededRandom(seed: 7)
-                    var x: CGFloat = -size.height
-                    while x < size.width + size.height {
-                        let width = 2 + random.next() * 5
-                        var band = Path()
-                        band.move(to: CGPoint(x: x, y: size.height))
-                        band.addLine(to: CGPoint(x: x + size.height * 0.35, y: 0))
-                        band.addLine(to: CGPoint(x: x + size.height * 0.35 + width, y: 0))
-                        band.addLine(to: CGPoint(x: x + width, y: size.height))
-                        band.closeSubpath()
-                        let isLight = random.next() > 0.45
-                        context.fill(band, with: .color((isLight ? Color(hex: 0xFFE2B0) : Palette.varnishDeep)
-                                                        .opacity(0.05 + random.next() * 0.07)))
-                        x += width + 3 + random.next() * 6
-                    }
-                }
-            }
-            .overlay {
                 LinearGradient(stops: [
                     .init(color: Color(hex: 0xFFF0CE).opacity(0.08), location: 0),
                     .init(color: Color(hex: 0xFFF0CE).opacity(0.20), location: 0.16),

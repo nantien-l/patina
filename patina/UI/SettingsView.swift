@@ -52,7 +52,16 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(EbonyBackground())
             .navigationTitle("Settings")
+            #if !os(macOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Settings")
+                        .font(.pingFang(size: 17, weight: .regular, relativeTo: .headline))
+                        .tracking(1.2)
+                        .foregroundStyle(Palette.horsehair)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
