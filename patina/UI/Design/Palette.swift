@@ -36,6 +36,8 @@ enum Palette {
     static let forest = Color(hex: 0x1C2E24)
     /// 深酒紅（琴盒絨布）。
     static let oxblood = Color(hex: 0x4A1218)
+    /// 深夜藍（琴盒絨布）。
+    static let midnight = Color(hex: 0x18243A)
 
     /// 上蠟古琴的琥珀橘琴漆。
     static let varnishLight = Color(hex: 0xF0B36A)

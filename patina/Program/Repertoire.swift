@@ -100,6 +100,22 @@ enum Repertoire {
                     Segment(pieceID: "W-ending", label: "Ending"),
                 ]),
              ]),
+        Work(id: "rach2", composer: "Rachmaninoff", title: "Rach 2",
+             catalogue: "Piano Concerto No. 2 in C minor, Op. 18", shortCatalogue: "No. 2 · Op. 18",
+             winding: .rach2, cloth: Palette.midnight, performer: "Chun-Chieh Yen, piano\n\(ntuso)",
+             movements: [
+                Movement(numeral: "I.", tempo: "Moderato", name: "1st Movement", segments: [
+                    Segment(pieceID: "R2-movt1", label: "Theme"),
+                    Segment(pieceID: "R2-movt1-high", label: "High"),
+                ]),
+                Movement(numeral: "II.", tempo: "Adagio sostenuto", name: "2nd Movement", segments: [
+                    Segment(pieceID: "R2-movt2", label: nil),
+                ]),
+                Movement(numeral: "III.", tempo: "Allegro scherzando", name: "3rd Movement", segments: [
+                    Segment(pieceID: "R2-movt3-entry", label: "Entry"),
+                    Segment(pieceID: "R2-ending", label: "Ending"),
+                ]),
+             ]),
         // 節拍器：沒有音樂，測試變速用；流程和樂曲完全一樣。
         Work(id: "tempotest", composer: "Metronome", title: "Tempo Beat Test",
              catalogue: "Click track in 4/4, no music", shortCatalogue: "4/4 · 100 BPM",
