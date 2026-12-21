@@ -9,6 +9,8 @@ nonisolated struct PerformanceRecord: Equatable, Sendable {
     var averageOffset: Double?
     /// 實際演奏的時間（秒，不含收拍停下的時間）。
     var duration: Double
+    /// 協奏曲：跟獨奏家黏得多緊。不是協奏曲（或沒記到）時是 nil。
+    var ensemble: EnsembleReport? = nil
 }
 
 /// 指揮的大腦：把「揮拍」轉成「樂團什麼時候進來、用多快的速度」。
@@ -35,7 +37,9 @@ final class Conductor: ObservableObject {
         case soloIntro(entry: Double)
     }
 
-    @Published private(set) var phase: Phase = .ready
+    @Published private(set) var phase: Phase = .ready {
+        didSet { updateEnsembleSampling() }
+    }
     /// 起奏前的預備拍數。0 = 揮下去就進來；1 = 一下預備（用錄音原速）；2 = 兩下預備（用你的速度，預設）。
     @Published var countInBeats = 2
     /// 從地圖上的第幾拍開始。
@@ -73,6 +77,9 @@ final class Conductor: ObservableObject {
     /// 收拍時停在第幾拍，續奏從這裡接。
     private var heldBeat: Double?
     private var cancellables: Set<AnyCancellable> = []
+    /// 協奏曲：演奏中每 0.1 秒記一次樂團和獨奏差多少。
+    private var ensembleSamples: [EnsembleReport.Sample] = []
+    private var ensembleTask: Task<Void, Never>?
     /// 獨奏前奏播到樂團進來那一刻，把指揮交給你。
     private var takeOverTask: Task<Void, Never>?
 
@@ -157,7 +164,8 @@ final class Conductor: ObservableObject {
         let averageBPM = bpmSamples.isEmpty ? nil : bpmSamples.reduce(0, +) / Double(bpmSamples.count)
         let averageOffset = offsetSamples.isEmpty
             ? nil : offsetSamples.map { abs($0) }.reduce(0, +) / Double(offsetSamples.count)
-        finale = PerformanceRecord(averageBPM: averageBPM, averageOffset: averageOffset, duration: playedSeconds)
+        finale = PerformanceRecord(averageBPM: averageBPM, averageOffset: averageOffset, duration: playedSeconds,
+                                   ensemble: ensembleSamples.count >= 10 ? EnsembleReport(samples: ensembleSamples) : nil)
         heldBeat = nil
         countIn = []
         phase = .ready
@@ -233,6 +241,7 @@ final class Conductor: ObservableObject {
         guard let map = audio.beatMap, let entryBeat = audio.piece?.concerto?.orchestraEntry else { return }
         bpmSamples = []
         offsetSamples = []
+        ensembleSamples = []
         playedSeconds = 0
         dynamics = DynamicsFollower()
         dynamics.calibrate(with: countInAmplitudes)
@@ -258,6 +267,29 @@ final class Conductor: ObservableObject {
         countIn = []
         lastOffset = nil
         phase = .scheduled(entry: entry)
+    }
+
+    // MARK: - 協奏曲：記下跟獨奏差多少
+
+    /// 只在演奏中、而且是協奏曲時記錄；收拍、曲終、離開就停。
+    private func updateEnsembleSampling() {
+        guard case .scheduled(let entry) = phase, audio.isConcerto else {
+            ensembleTask?.cancel()
+            ensembleTask = nil
+            return
+        }
+        guard ensembleTask == nil else { return }
+        ensembleTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, !Task.isCancelled else { return }
+                // 樂團還沒真的進來（預備拍排好、還沒響）不算。
+                guard AudioManager.now() >= entry, let lead = self.audio.orchestraLead,
+                      let beat = self.audio.currentBeat, let map = self.audio.beatMap else { continue }
+                let bar = max(map.barAndBeat(ofBeat: Int(beat.rounded(.down))).bar, 1)
+                self.ensembleSamples.append(.init(bar: bar, lead: lead))
+            }
+        }
     }
 
     private func cancelTakeOver() {
@@ -294,6 +326,7 @@ final class Conductor: ObservableObject {
         if !resuming {
             bpmSamples = []
             offsetSamples = []
+            ensembleSamples = []
             playedSeconds = 0
             finale = nil
             // 新的一次演出：預備拍的大小就是中強，從中強開始。續奏則沿用停下前的強弱。

@@ -42,6 +42,7 @@ struct PodiumView: View {
                         workTitle: program?.work.title ?? audio.piece?.title ?? "",
                         movementTitle: program?.movementTitle ?? "",
                         performer: program.flatMap { app.performer(for: $0) } ?? audio.piece?.performer,
+                        soloist: audio.isConcerto ? audio.piece?.concerto?.soloist : nil,
                         varnish: trail.varnish,
                         coats: trail.coats,
                         onAgain: { withAnimation(.easeInOut(duration: 0.5)) { conductor.reset() } },

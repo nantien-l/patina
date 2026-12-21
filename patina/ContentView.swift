@@ -16,6 +16,14 @@ struct ContentView: View {
                        performer: Repertoire.ntuso, onAgain: {}, onChangePiece: {})
                 .background(EbonyBackground())
                 .preferredColorScheme(.dark)
+        } else if DebugScreen.current == .concertoFinale {
+            FinaleView(record: PerformanceRecord(averageBPM: 74, averageOffset: 0.06, duration: 61,
+                                                 ensemble: .demo),
+                       workTitle: "Rach 2", movementTitle: "1st Movement · Opening",
+                       performer: "Chun-Chieh Yen, piano\n\(Repertoire.ntuso)", soloist: "Piano",
+                       onAgain: {}, onChangePiece: {})
+                .background(EbonyBackground())
+                .preferredColorScheme(.dark)
         } else if DebugScreen.current == .tapper {
             NavigationStack { BeatTapperView(audio: app.audio) }
                 .preferredColorScheme(.dark)
