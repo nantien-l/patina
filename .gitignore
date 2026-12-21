@@ -19,3 +19,6 @@ removed-*/
 /patina/Clips/TRJ-*.m4a
 /patina/Clips/1812-*.m4a
 /patina/Clips/R3-*.m4a
+# 建置產物與系統檔
+.build/
+.DS_Store
