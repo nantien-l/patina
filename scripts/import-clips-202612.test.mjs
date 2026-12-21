@@ -9,14 +9,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
-import { clipSpecs, probeAudio, resolvePaths, prepareClip } from './prepare-clips-202612.mjs';
+import { clipSpecs, probeAudio, resolvePaths, prepareClip, getHash } from './prepare-clips-202612.mjs';
 
 const FFMPEG = '/opt/homebrew/bin/ffmpeg';
-
-function getHash(filePath) {
-  const buffer = fs.readFileSync(filePath);
-  return crypto.createHash('sha256').update(buffer).digest('hex');
-}
 
 function calculateRMS(buffer) {
   let sum = 0;
@@ -56,28 +51,40 @@ const targetDurations = {
 for (const id of Object.keys(clipSpecs)) {
   test(`Import and verify clip: ${id}`, async () => {
     const spec = clipSpecs[id];
-    const outputSpath = path.join(process.cwd(), `patina/Clips/${id}.m4a`);
-    const clipPath = path.join(process.cwd(), `recordings/clips/${id}.m4a`);
+    const paths = resolvePaths(id);
+    const { clipPath, unfinishedPath, outputSpath } = paths;
 
     if (id === 'TRJ-clip1' && fs.existsSync(clipPath)) {
       console.log(`[Note] ${id} was already cut in recordings/clips/`);
     }
 
     let hashBefore = null;
+    let sourceType = 'unknown';
+
+    // Determine source and record hash before processing
     if (fs.existsSync(clipPath)) {
       hashBefore = getHash(clipPath);
-    } else if (id !== 'TRJ-clip1') {
-      const unfinishedPath = path.join(process.cwd(), `recordings/unfinished/${id}.m4a`);
-      if (fs.existsSync(unfinishedPath)) {
-        hashBefore = getHash(unfinishedPath);
+      sourceType = 'existing';
+    } else if (fs.existsSync(unfinishedPath)) {
+      hashBefore = getHash(unfinishedPath);
+      sourceType = 'precut';
+    } else if (id === 'TRJ-clip1') {
+      const fullSourcePath = path.join(paths.unfinishedDir, spec.specialSource);
+      if (fs.existsSync(fullSourcePath)) {
+        hashBefore = getHash(fullSourcePath);
+        sourceType = 'full';
       }
     }
 
     const result = await prepareClip(id);
 
-    if (hashBefore) {
+    if (sourceType === 'existing' || sourceType === 'precut') {
       const hashAfter = getHash(clipPath);
       assert.strictEqual(hashAfter, hashBefore, `Source ${id}.m4a content changed!`);
+    } else if (sourceType === 'full') {
+      const fullSourcePath = path.join(paths.unfinishedDir, spec.specialSource);
+      const hashAfter = getHash(fullSourcePath);
+      assert.strictEqual(hashAfter, hashBefore, `Full recording ${spec.specialSource} was modified!`);
     }
 
     const probed = probeAudio(outputSpath);

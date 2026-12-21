@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { clipSpecs, resolvePaths, checkGitignore } from './prepare-clips-202612.mjs';
+import fs from 'node:fs';
+import { clipSpecs, resolvePaths, checkGitignore, selectSource } from './prepare-clips-202612.mjs';
 
 test('clipSpecs validation', () => {
   const expectedIds = ['B4-1-ending', 'MD-clip', '1812-clip1', 'TRJ-clip1'];
@@ -36,15 +37,76 @@ test('resolvePaths isolation', () => {
   assert.ok(paths.outputSpath.includes('patina/Clips/B4-1-ending.m4a'), 'outputSpath should be in patina/Clips/');
 });
 
-test('unknown ID rejection', () => {
-  // We can't call prepareClip because it does fs operations, 
-  // but we can check if the ID is in clipSpecs.
-  // The task asks to test "unknown ID rejection", and since prepareClip 
-  // starts with `if (!spec) throw new Error(...)`, we can test this by 
-  // mocking fs or just testing the spec lookup.
+test('source selection logic', () => {
+  const id = 'TRJ-clip1';
+  const spec = clipSpecs[id];
+  const paths = resolvePaths(id);
   
-  // Since we are not allowed to write files or call actual import, 
-  // we test the logic that prepareClip would use.
+  const originalExistsSync = fs.existsSync;
+  const mockExists = (p) => {
+    if (p === paths.clipPath) return false;
+    if (p === paths.unfinishedPath) return false;
+    if (p === path.join(paths.unfinishedDir, spec.specialSource)) return true;
+    return originalExistsSync(p);
+  };
+  
+  fs.existsSync = mockExists;
+  try {
+    const result = selectSource(id, spec, paths);
+    assert.strictEqual(result.type, 'full', 'Should select full recording when precuts are missing');
+    assert.strictEqual(result.sourcePath, path.join(paths.unfinishedDir, spec.specialSource));
+  } finally {
+    fs.existsSync = originalExistsSync;
+  }
+});
+
+test('source selection priority: precut over full', () => {
+  const id = 'TRJ-clip1';
+  const spec = clipSpecs[id];
+  const paths = resolvePaths(id);
+  
+  const originalExistsSync = fs.existsSync;
+  const mockExists = (p) => {
+    if (p === paths.clipPath) return false;
+    if (p === paths.unfinishedPath) return true;
+    if (p === path.join(paths.unfinishedDir, spec.specialSource)) return true;
+    return originalExistsSync(p);
+  };
+  
+  fs.existsSync = mockExists;
+  try {
+    const result = selectSource(id, spec, paths);
+    assert.strictEqual(result.type, 'precut', 'Should prioritize precut over full recording');
+    assert.strictEqual(result.sourcePath, paths.unfinishedPath);
+  } finally {
+    fs.existsSync = originalExistsSync;
+  }
+});
+
+test('source selection priority: existing over precut', () => {
+  const id = 'TRJ-clip1';
+  const spec = clipSpecs[id];
+  const paths = resolvePaths(id);
+  
+  const originalExistsSync = fs.existsSync;
+  const mockExists = (p) => {
+    if (p === paths.clipPath) return true;
+    if (p === paths.unfinishedPath) return true;
+    if (p === path.join(paths.unfinishedDir, spec.specialSource)) return true;
+    return originalExistsSync(p);
+  };
+  
+  fs.existsSync = mockExists;
+  try {
+    const result = selectSource(id, spec, paths);
+    assert.strictEqual(result.type, 'existing', 'Should prioritize existing clip over precut');
+    assert.strictEqual(result.sourcePath, paths.clipPath);
+  } finally {
+    fs.existsSync = originalExistsSync;
+  }
+});
+
+test('unknown ID rejection', () => {
   const unknownId = 'Unknown-Clip';
   const spec = clipSpecs[unknownId];
   assert.strictEqual(spec, undefined, 'Unknown ID should not have a spec');

@@ -59,7 +59,7 @@ export function probeAudio(filePath) {
   };
 }
 
-function getHash(filePath) {
+export function getHash(filePath) {
   const buffer = fs.readFileSync(filePath);
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
@@ -80,10 +80,33 @@ export function resolvePaths(id) {
   const clipsDir = path.join(process.cwd(), 'recordings/clips');
   const unfinishedDir = path.join(process.cwd(), 'recordings/unfinished');
   return {
+    clipsDir,
+    unfinishedDir,
     clipPath: path.join(clipsDir, `${id}.m4a`),
     unfinishedPath: path.join(unfinishedDir, `${id}.m4a`),
     outputSpath: path.join(process.cwd(), `patina/Clips/${id}.m4a`),
   };
+}
+
+export function selectSource(id, spec, paths) {
+  const { clipPath, unfinishedPath, unfinishedDir } = paths;
+
+  if (fs.existsSync(clipPath)) {
+    return { sourcePath: clipPath, type: 'existing' };
+  }
+
+  if (fs.existsSync(unfinishedPath)) {
+    return { sourcePath: unfinishedPath, type: 'precut' };
+  }
+
+  if (id === 'TRJ-clip1') {
+    const fullSourcePath = path.join(unfinishedDir, spec.specialSource);
+    if (fs.existsSync(fullSourcePath)) {
+      return { sourcePath: fullSourcePath, type: 'full' };
+    }
+  }
+
+  throw new Error(`Source ${id}.m4a not found in clips/ or unfinished/`);
 }
 
 export async function prepareClip(id) {
@@ -94,77 +117,51 @@ export async function prepareClip(id) {
 
   checkGitignore(id);
 
-  const { clipPath, unfinishedPath, outputSpath } = resolvePaths(id);
+  const paths = resolvePaths(id);
+  const { clipPath, unfinishedPath, outputSpath } = paths;
 
-  let sourcePath = '';
+  let { sourcePath, type } = selectSource(id, spec, paths);
 
-  if (id === 'TRJ-clip1') {
-    if (fs.existsSync(clipPath)) {
-      sourcePath = clipPath;
-    } else {
-      const fullSourcePath = path.join(unfinishedDir, spec.specialSource);
-      if (!fs.existsSync(fullSourcePath)) {
-        throw new Error(`Source ${spec.specialSource} not found in unfinished/`);
-      }
-
-      // Extract TRJ-clip1 from TRJ.m4a
-      const [start, end] = spec.specialRange;
-      const duration = end - start;
-
-      // Try stream copy first
-      const copyResult = spawnSync(FFMPEG, [
-        '-loglevel', 'error',
-        '-ss', start.toFixed(3),
-        '-i', fullSourcePath,
-        '-t', duration.toFixed(3),
-        '-c', 'copy',
-        '-avoid_negative_ts', 'make_zero',
-        clipPath,
-      ]);
-
-      if (copyResult.status !== 0) {
-        throw new Error(`FFMPEG copy failed: ${copyResult.stderr}`);
-      }
-
-      const probed = probeAudio(clipPath);
-      if (Math.abs(probed.duration - duration) > 0.03) {
-        // Precise decode
-        spawnSync(FFMPEG, [
-          '-loglevel', 'error',
-          '-ss', start.toFixed(3),
-          '-i', fullSourcePath,
-          '-t', duration.toFixed(3),
-          '-c:a', 'aac',
-          '-b:a', '256k',
-          '-ar', '48000',
-          '-ac', '2',
-          clipPath,
-        ]);
-      }
-      sourcePath = clipPath;
-    }
-  } else {
-    // B4, MD, 1812
-    if (fs.existsSync(clipPath) && fs.existsSync(unfinishedPath)) {
-      const hashClips = getHash(clipPath);
-      const hashUnfinished = getHash(unfinishedPath);
-      if (hashClips !== hashUnfinished) {
-        throw new Error(`Conflict: ${id}.m4a differs between clips/ and unfinished/`);
-      }
-      sourcePath = clipPath;
-    } else if (fs.existsSync(clipPath)) {
-      sourcePath = clipPath;
-    } else if (fs.existsSync(unfinishedPath)) {
+  if (type === 'precut') {
+    if (sourcePath === unfinishedPath) {
       const hashBefore = getHash(unfinishedPath);
       fs.renameSync(unfinishedPath, clipPath);
       const hashAfter = getHash(clipPath);
       if (hashBefore !== hashAfter) {
         throw new Error(`Hash mismatch after moving ${id}.m4a`);
       }
-      sourcePath = clipPath;
-    } else {
-      throw new Error(`Source ${id}.m4a not found in clips/ or unfinished/`);
     }
+    sourcePath = clipPath;
+  } else if (type === 'full') {
+    const [start, end] = spec.specialRange;
+    const duration = end - start;
+    const tempPath = `${clipPath}.tmp.m4a`;
+
+    const extractResult = spawnSync(FFMPEG, [
+      '-loglevel', 'error',
+      '-ss', start.toFixed(3),
+      '-i', sourcePath,
+      '-t', duration.toFixed(3),
+      '-c:a', 'aac',
+      '-b:a', '256k',
+      '-ar', '48000',
+      '-ac', '2',
+      tempPath,
+    ]);
+
+    if (extractResult.status !== 0) {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      throw new Error(`FFMPEG extraction failed: ${extractResult.stderr}`);
+    }
+
+    const probed = probeAudio(tempPath);
+    if (Math.abs(probed.duration - duration) > 0.03) {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      throw new Error(`Extracted clip duration ${probed.duration}s does not match expected ${duration}s`);
+    }
+
+    fs.renameSync(tempPath, clipPath);
+    sourcePath = clipPath;
   }
 
   const probed = probeAudio(sourcePath);
@@ -175,7 +172,6 @@ export async function prepareClip(id) {
   const outputDuration = spec.end - spec.start;
   const fadeStart = outputDuration - spec.fade;
 
-  // Check if existing output is valid
   if (fs.existsSync(outputSpath)) {
     const outProbed = probeAudio(outputSpath);
     if (Math.abs(outProbed.duration - outputDuration) < 0.01) {
@@ -192,8 +188,7 @@ export async function prepareClip(id) {
     }
   }
 
-  // Process clip
-  spawnSync(FFMPEG, [
+  const processResult = spawnSync(FFMPEG, [
     '-loglevel', 'error',
     '-ss', spec.start.toFixed(3),
     '-i', sourcePath,
@@ -205,6 +200,10 @@ export async function prepareClip(id) {
     '-ac', '2',
     outputSpath,
   ]);
+
+  if (processResult.status !== 0) {
+    throw new Error(`FFMPEG processing failed: ${processResult.stderr}`);
+  }
 
   const finalProbed = probeAudio(outputSpath);
   return {
