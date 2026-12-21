@@ -72,6 +72,20 @@ enum Archive {
         try? context.save()
     }
 
+    /// 分數的算法改過（2026-12-21 穩定度不再把漏拍、回彈、收拍算成不穩）：舊的紀錄用新算法重算一次。
+    static func recomputeScoresIfNeeded(in context: ModelContext) {
+        let version = 2
+        let key = "archiveScoreVersion"
+        guard UserDefaults.standard.integer(forKey: key) < version else { return }
+        let entries = (try? context.fetch(FetchDescriptor<PerformanceEntry>())) ?? []
+        for entry in entries {
+            guard let log = entry.log else { continue }
+            entry.score = log.score
+        }
+        try? context.save()
+        UserDefaults.standard.set(version, forKey: key)
+    }
+
     static func bestScore(for pieceID: String, in context: ModelContext) -> Int? {
         let descriptor = FetchDescriptor<PerformanceEntry>(predicate: #Predicate<PerformanceEntry> { $0.pieceID == pieceID })
         return ((try? context.fetch(descriptor)) ?? []).compactMap(\.score).max()

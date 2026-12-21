@@ -47,7 +47,7 @@ final class Conductor: ObservableObject {
     /// 開著：演奏中樂團會跟著你的速度變快變慢。
     @Published var followsTempo = true
     /// 開著：揮得越大樂團越大聲。關掉時音量回到錄音原本的大小。
-    @Published var followsDynamics = true {
+    @Published var followsDynamics = false {
         didSet {
             guard followsDynamics != oldValue else { return }
             audio.fadeMusic(to: followsDynamics ? dynamics.volume : 1, over: 0.3)

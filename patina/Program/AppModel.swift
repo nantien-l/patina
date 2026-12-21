@@ -49,7 +49,8 @@ final class AppModel: ObservableObject {
     private enum Keys {
         static let countIn = "countInBeats"
         static let followsTempo = "followsTempo"
-        static let followsDynamics = "followsDynamics"
+        /// 2026-12-21 起揮拍控制音量預設關閉（太不穩定）；換新鍵，舊的「開」不沿用。
+        static let followsDynamics = "followsDynamics.v2"
         static let venue = "venue"
         static let concertoMode = "concertoMode"
     }
@@ -58,7 +59,7 @@ final class AppModel: ObservableObject {
         let defaults = UserDefaults.standard
         countInBeats = defaults.object(forKey: Keys.countIn) as? Int ?? 2
         followsTempo = defaults.object(forKey: Keys.followsTempo) as? Bool ?? true
-        followsDynamics = defaults.object(forKey: Keys.followsDynamics) as? Bool ?? true
+        followsDynamics = defaults.object(forKey: Keys.followsDynamics) as? Bool ?? false
         concertoMode = defaults.object(forKey: Keys.concertoMode) as? Bool ?? true
         venue = Venue(rawValue: defaults.string(forKey: Keys.venue) ?? "") ?? .concertHall
         audio.venue = venue

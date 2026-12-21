@@ -99,14 +99,42 @@ extension PerformanceLog {
     }
 
     /// 穩定度（0–1）：相鄰兩下的間隔變化多大。故意漸快漸慢只會小幅扣分，忽快忽慢扣很多。
+    ///
+    /// 只比「同一段落裡」相鄰的間隔：收拍、續奏前後不比。
+    /// 漏抓一拍（間隔變成兩倍、三倍）或改成打兩下一拍，當成整數倍來比，不算你不穩；
+    /// 手腕回彈多抓到的一下（比前一個間隔短一半以上）直接略過。
     var steadiness: Double? {
-        let times = beats.map(\.t)
-        guard times.count >= 4 else { return nil }
-        let gaps = zip(times.dropFirst(), times).map { $0 - $1 }.filter { $0 > 0.15 && $0 < 2.5 }
+        let gaps = steadinessGaps
         guard gaps.count >= 3 else { return nil }
-        let changes = zip(gaps.dropFirst(), gaps).map { abs($0 / $1 - 1) }.sorted()
+        let changes = zip(gaps.dropFirst(), gaps).compactMap { Self.gapChange($0, $1) }.sorted()
+        guard changes.count >= 2 else { return nil }
         let median = changes[changes.count / 2]
         return min(max(1 - median / 0.25, 0), 1)
+    }
+
+    /// 兩個相鄰間隔差多少（0 = 一樣）；其中一個是另一個的整數倍時，比的是除掉倍數之後。
+    /// 太短的那種（回彈、誤抓）回傳 nil，不列入。
+    static func gapChange(_ next: Double, _ previous: Double) -> Double? {
+        let ratio = max(next, previous) / min(next, previous)
+        // 差不到 1.75 倍就當成同一種間隔直接比（1.5 倍是忽快忽慢，不是漏拍）。
+        let multiple = ratio < 1.75 ? 1 : min(4, ratio.rounded())
+        let change = abs(ratio / multiple - 1)
+        // 非整數倍又差很多（例如 0.3 秒接 1.2 秒）多半是回彈多抓了一下，不算穩定度。
+        if multiple > 1, change > 0.2 { return nil }
+        return min(change, abs(ratio - 1))
+    }
+
+    /// 可以拿來算穩定度的間隔：去掉太短、太長，以及跨過收拍（cut off）的。
+    private var steadinessGaps: [Double] {
+        let breaks = events.filter { $0.kind == .cutOff || $0.kind == .resume }.map(\.t)
+        var gaps: [Double] = []
+        for (previous, next) in zip(beats, beats.dropFirst()) {
+            let gap = next.t - previous.t
+            guard gap > 0.15, gap < 2.5 else { continue }
+            if breaks.contains(where: { $0 > previous.t && $0 < next.t }) { continue }
+            gaps.append(gap)
+        }
+        return gaps
     }
 
     /// 總分（0–100）：準度佔 65%、穩定度佔 35%。量不到就是 nil。

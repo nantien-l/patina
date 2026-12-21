@@ -98,6 +98,7 @@ struct PodiumView: View {
         }
         .background(BeatHaptics(detector: conductor.detector))
         .recordsPerformance(conductor, pieceID: pieceID)
+        .volumeHint()
         .animation(.easeInOut(duration: 0.6), value: conductor.finale != nil)
         .bareNavigationBar()
         .focusable()

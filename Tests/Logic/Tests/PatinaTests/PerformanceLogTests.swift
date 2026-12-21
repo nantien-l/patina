@@ -45,6 +45,24 @@ struct PerformanceLogTests {
         #expect(erratic.steadiness! < 0.2)
     }
 
+    @Test func steadinessForgivesMissedBeatsAndRebounds() {
+        // 穩穩地揮，但偶爾漏抓一拍（間隔變兩倍）：還是很穩。
+        var missed = log(gaps: [0.6, 0.6, 0.6, 1.2, 0.6, 0.6, 0.6, 0.6, 1.2, 0.6, 0.6, 0.6],
+                         offsets: Array(repeating: 0, count: 13))
+        #expect(missed.steadiness! > 0.9)
+        // 偶爾手腕回彈多抓一下（0.6 拆成 0.15 + 0.45 不算，0.2 + 0.4 這種略過）。
+        missed = log(gaps: [0.6, 0.6, 0.2, 0.4, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6],
+                     offsets: Array(repeating: 0, count: 11))
+        #expect(missed.steadiness! > 0.8)
+    }
+
+    @Test func steadinessSkipsCutOffs() {
+        var paused = log(gaps: [0.5, 0.5, 0.5, 0.5, 2.0, 0.5, 0.5, 0.5, 0.5],
+                         offsets: Array(repeating: 0, count: 10))
+        paused.events = [.init(t: 2.1, kind: .cutOff), .init(t: 3.9, kind: .resume)]
+        #expect(paused.steadiness == 1)
+    }
+
     @Test func noMeasuredOffsetsMeansNoScore() {
         let empty = log(gaps: [0.5], offsets: [nil, nil, nil])
         #expect(empty.score == nil)

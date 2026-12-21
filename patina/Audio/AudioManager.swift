@@ -167,6 +167,15 @@ final class AudioManager: ObservableObject {
     private func applyConcertoBalance() {
         soloPlayer.volume = isConcerto ? pow(10, Self.concertoSoloGain / 20) : 1
         orchestraGain.globalGain = isConcerto ? Self.concertoOrchestraGain : 0
+        applyLoudness()
+    }
+
+    /// 響度正規化：依這段錄音量到的響度推大或壓小（協奏曲兩軌用原本混音的數字，比例不變）。
+    /// 加在限幅器的前級增益上，超過 0 dB 的峰值由限幅器壓住。
+    private func applyLoudness() {
+        let gain = piece.map { Loudness.gain(forFile: $0.audioFile) } ?? 0
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0,
+                              AudioUnitParameterValue(gain), 0)
     }
 
     /// 換掉目前曲目的拍點地圖（拍點標記工具試聽用），音檔不變。
@@ -498,9 +507,10 @@ final class AudioManager: ObservableObject {
         engine.connect(timePitch, to: orchestraGain, format: stereo)
         engine.connect(orchestraGain, to: stage, fromBus: 0, toBus: 0, format: stereo)
         engine.connect(soloPlayer, to: stage, fromBus: 0, toBus: 1, format: soloFile?.processingFormat ?? stereo)
-        engine.connect(stage, to: limiter, format: stereo)
-        engine.connect(limiter, to: reverb, format: stereo)
-        engine.connect(reverb, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereo)
+        // 殘響之後才進限幅器：響度正規化的增益加在限幅器上，殘響尾巴也一起接住。
+        engine.connect(stage, to: reverb, format: stereo)
+        engine.connect(reverb, to: limiter, format: stereo)
+        engine.connect(limiter, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereo)
         engine.connect(tickPlayer, to: engine.mainMixerNode, fromBus: 0, toBus: 1, format: mono)
         timePitch.rate = playbackRate
         startEngine()

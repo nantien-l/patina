@@ -51,7 +51,10 @@ struct ContentView: View {
         // 指揮台、場地和遊戲畫面都藏起分頁列，所以只會從首頁或選曲換分頁。
         .onChange(of: app.selectedTab) { _, _ in app.audio.resetPosition() }
         .environmentObject(app)
-        .task { Archive.migrateRenamedPieces(in: modelContext) }
+        .task {
+            Archive.migrateRenamedPieces(in: modelContext)
+            Archive.recomputeScoresIfNeeded(in: modelContext)
+        }
         .tint(Palette.horsehair)
         .preferredColorScheme(.dark)
     }
