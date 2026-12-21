@@ -15,7 +15,7 @@ enum Tier: String, CaseIterable, Identifiable {
     static let storageKey = "repertoireTier"
 }
 
-/// Basic／Advanced 切換：兩格並排，選中的那格上一層漆，底下一條該區的顏色。
+/// Basic／Advanced 切換：玻璃底上兩格並排，選中的那格上一層漆，底下一條該區的顏色。
 struct TierPicker: View {
     @Binding var selection: Tier
     @Namespace private var slider
@@ -43,13 +43,13 @@ struct TierPicker: View {
                     .padding(.vertical, 10)
                     .background {
                         if isSelected {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: 19, style: .continuous)
                                 .fill(Palette.frog)
                                 .overlay(alignment: .bottom) {
                                     Capsule().fill(tier.accent).frame(width: 22, height: 2).padding(.bottom, 4)
                                 }
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 19, style: .continuous)
                                         .strokeBorder(Palette.lacquerEdge, lineWidth: 1)
                                 )
                                 .matchedGeometryEffect(id: "selected", in: slider)
@@ -62,12 +62,7 @@ struct TierPicker: View {
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Palette.ebony.opacity(0.6))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Palette.hairline, lineWidth: 1))
-        )
+        .padding(5)
+        .glassSurface(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }

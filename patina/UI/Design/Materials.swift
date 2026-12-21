@@ -286,7 +286,7 @@ struct GlassIconStyle: ButtonStyle {
     }
 }
 
-/// 主要按鈕（全 App 唯一一種）：琥珀橘琴漆，和指揮台的楓木背板同一層漆。
+/// 主要按鈕（全 App 唯一一種）：染成深蘇木色的玻璃膠囊。
 /// 上台、收拍、從頭、存到照片都是它；次要動作用玻璃膠囊。
 struct ViolinVarnishStyle: ButtonStyle {
     var height: CGFloat = 56
@@ -301,9 +301,8 @@ private struct ViolinVarnishButton: View {
     let height: CGFloat
     @Environment(\.isEnabled) private var isEnabled
 
-    /// 深蘇木（做琴弓的木頭）上一層漆，漆金細邊和漆金字。不用亮橘色，免得像玩具。
+    /// 深蘇木色的 Liquid Glass 膠囊，漆金字。和其他玻璃鈕同一家族，只是染上琴弓木頭的顏色。
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         configuration.label
             .font(.pingFang(size: 17, weight: .regular, relativeTo: .headline))
             .tracking(3)
@@ -311,21 +310,10 @@ private struct ViolinVarnishButton: View {
             .foregroundStyle(Palette.goldLight)
             .padding(.horizontal, 26)
             .frame(minHeight: height)
-            .background {
-                LinearGradient(colors: [Palette.pernambucoLight, Palette.pernambuco, Palette.pernambucoDeep],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(colors: [Palette.goldLight.opacity(0.55), Palette.gold.opacity(0.18)],
-                                   startPoint: .top, endPoint: .bottom),
-                    lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
-            .contentShape(shape)
-            .brightness(configuration.isPressed ? 0.05 : 0)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .contentShape(Capsule())
+            .glassSurface(Capsule(), tint: Palette.pernambucoLight.opacity(0.85), interactive: true)
+            .overlay(Capsule().strokeBorder(Palette.goldLight.opacity(0.28), lineWidth: 1))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(isEnabled ? 1 : 0.4)
             .animation(.spring(duration: 0.25), value: configuration.isPressed)
     }

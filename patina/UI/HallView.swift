@@ -157,15 +157,15 @@ private struct ClipPreviewCard: View {
             }
             HStack(spacing: 14) {
                 Button(action: toggle) {
-                    // 漆金細圈，裡面透一點黑檀，和卡片的絨布色搭在一起
+                    // 玻璃圓鈕加漆金細圈，和卡片的絨布色搭在一起
                     Image(systemName: isPlaying ? "stop.fill" : "play.fill")
                         .font(.system(size: 15, weight: .regular))
                         .foregroundStyle(Palette.goldLight)
                         .offset(x: isPlaying ? 0 : 1.5)
                         .frame(width: 42, height: 42)
-                        .background(Circle().fill(Palette.ebony.opacity(0.35)))
-                        .overlay(Circle().strokeBorder(Palette.goldLight.opacity(0.6), lineWidth: 1))
                         .contentShape(Circle())
+                        .glassSurface(Circle(), tint: Palette.ebony.opacity(0.25), interactive: true)
+                        .overlay(Circle().strokeBorder(Palette.goldLight.opacity(0.45), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isPlaying ? "Stop preview" : "Play preview")
