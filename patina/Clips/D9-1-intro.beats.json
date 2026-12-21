@@ -22,6 +22,7 @@
     "pickupStart": 2.0
   },
   "composer": "德弗札克",
+  "handTapped": true,
   "id": "D9-1-intro",
   "title": "第九號交響曲〈新世界〉第一樂章・Introduction"
 }

@@ -87,7 +87,6 @@ enum Repertoire {
                 Movement(numeral: "IV.", tempo: "Adagio lamentoso", name: "4th Movement", segments: [
                     Segment(pieceID: "T6-4-sadness", label: "Sadness"),
                     Segment(pieceID: "T6-4-despair", label: "Despair"),
-                    Segment(pieceID: "T6-4-dead", label: "Dead"),
                 ]),
              ]),
         Work(id: "tannhauser", composer: "Wagner", title: "Tannhäuser",
@@ -187,7 +186,6 @@ enum Repertoire {
         "T6-mercy": "T6-1-mercy",
         "T6-sadness": "T6-4-sadness",
         "T6-Despair": "T6-4-despair",
-        "T6-Dead": "T6-4-dead",
         "W-Beggining": "W-beginning",
         "R2-movt1": "R2-1-theme",
         "R2-movt1-high": "R2-1-high",
@@ -229,7 +227,7 @@ enum Repertoire {
     static func tapperLibrary(pieces: [String: Piece]) -> [(work: Work, pieces: [Piece])] {
         works.compactMap { work in
             let found = work.movements.flatMap(\.segments).compactMap { pieces[$0.pieceID] }
-                .filter { $0.id != ClickTrack.piece.id }
+                .filter { $0.id != ClickTrack.piece.id && $0.handTapped != true }
             return found.isEmpty ? nil : (work, found)
         }
     }

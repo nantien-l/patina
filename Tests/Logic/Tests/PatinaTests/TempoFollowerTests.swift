@@ -136,6 +136,10 @@ struct TempoFollowerTests {
     @Test func realPiecesFollowTheSameWay() throws {
         for piece in try ClipsTests.pieces() {
             let map = piece.beatMap
+            // 親手標的片段有真的速度突變（1812 結尾轉快板、拉三鋼琴獨奏時樂團停很久、拉二慢板很自由），
+            // 那時錄音本身就跳速，不是跟拍的問題；只拿開頭一段速度平穩的片段來測。
+            let opening = zip(map.beats.prefix(24), map.beats.dropFirst().prefix(24)).map { $1 - $0 }
+            guard let shortest = opening.min(), let longest = opening.max(), longest / shortest < 1.6 else { continue }
             let first = 60 / map.recordedBPM(atBeat: 0)
             // 和起奏一樣：沒指定就挑一下約 0.7 秒的揮法。
             let swings = Double(map.swingsPerBeat ?? min(max(Int((first / 0.7).rounded()), 1), 4))

@@ -15,12 +15,14 @@ nonisolated struct Piece: Codable, Identifiable, Equatable, Sendable {
     var beatMap: BeatMap
     /// 協奏曲：獨奏和樂團分開的兩軌。有它，指揮時獨奏照錄音原速，只有樂團跟著你變速。
     var concerto: Concerto?
+    /// lnt 已經用 Beat Tapper 親手標過每小節第一拍；標過的不再出現在 Beat Tapper。
+    var handTapped: Bool?
 
     /// 還沒有真的拍點時，App 用固定速度假造的地圖。
     var isPlaceholder: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, composer, performer, performanceDate, audioFile, beatMap, concerto
+        case id, title, composer, performer, performanceDate, audioFile, beatMap, concerto, handTapped
     }
 
     init(id: String, title: String, composer: String, performer: String? = nil,

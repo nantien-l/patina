@@ -184,7 +184,6 @@ nonisolated enum DownbeatMeter {
         "T6-1-mercy": 4,                   // Andante 4/4
         "T6-4-sadness": 3,                 // Adagio lamentoso 3/4
         "T6-4-despair": 3,                 // Andante 3/4
-        "T6-4-dead": 3,                    // Andante 3/4
         "W-beginning": 3,                // Andante maestoso 3/4
         "W-crazy": 4,                    // Allegro 4/4
         "B3-1-opening": 3,                       // Allegro con brio 3/4
@@ -198,7 +197,7 @@ nonisolated enum DownbeatMeter {
         "R2-3-ending": 2,
         "B4-1-ending": 2,                // Allegro non troppo 2/2
         "MD-fairies": 2,                 // Allegro di molto 2/2
-        "1812-opening": 4,
+        "1812-opening": 3,               // Largo 3/4
         "1812-ending": 4,
         "TRJ-first-attempt": 4,
         "TRJ-ultra-hard": 4,             // Allegro giusto 4/4
@@ -206,12 +205,9 @@ nonisolated enum DownbeatMeter {
         "TRJ-struggle": 4,
     ]
 
-    /// 地圖記的是每一拍、中途又換拍號的片段，分不出哪一點是第一拍，小遊戲不用。
-    /// 拉二前兩個樂章獨奏速度很自由，拍點初稿還沒用耳朵確認過，先不拿來考人。
-    /// 羅密歐與茱麗葉、1812 結尾的初稿也是每一拍一點，等 lnt 點完每小節第一拍再開放。
-    static let unsuitable: Set<String> = ["W-ending", "R2-1-theme", "R2-1-high", "R2-2-ending", "B4-1-ending", "MD-fairies", "1812-opening",
-                                              "1812-ending", "TRJ-first-attempt", "TRJ-ultra-hard", "TRJ-epic", "TRJ-struggle",
-                                              "R2-1-opening", "R3-1-opening"]
+    /// 中途換拍號的片段（唐懷瑟結尾），一小節幾拍不固定，小遊戲不用。
+    /// 拉二、拉三開頭的拍點是機器做的初稿，還沒有人親手標過，先不拿來考人。
+    static let unsuitable: Set<String> = ["W-ending", "R2-1-opening", "R3-1-opening"]
 
     static func meter(for piece: Piece) -> Int {
         if let m = known[piece.id] { return m }

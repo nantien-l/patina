@@ -35,38 +35,23 @@ struct ClipsTests {
         }
     }
 
-    @Test func brahmsEndingUsesIndividualBeats() throws {
+    /// lnt 親手標好的片段：每小節一點，可以考第一拍，而且不再出現在 Beat Tapper。
+    @Test func handTappedClipsAreReadyAndLeaveBeatTapper() throws {
         let pieces = try Self.pieces()
-        let piece = try #require(pieces.first { $0.id == "B4-1-ending" })
-        
-        #expect(piece.beatMap.beats.count == 168)
-        #expect(piece.beatMap.beatsPerBar == 2)
-        #expect(piece.beatMap.swingsPerBeat == 1)
-        #expect(piece.performer == "National Taiwan University Symphony Orchestra")
-        #expect(DownbeatMeter.unsuitable.contains(piece.id))
+        let tapped = pieces.filter { $0.handTapped == true }
+        #expect(tapped.count == 28)
+        for piece in tapped {
+            #expect(piece.beatMap.beatsPerBar == 1, "\(piece.id)")
+            #expect(Repertoire.locate(piece.id) != nil, "\(piece.id)")
+        }
+        let library = Repertoire.tapperLibrary(pieces: Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0) }))
+        #expect(library.flatMap(\.pieces).map(\.id).sorted() == ["R2-1-opening", "R3-1-opening"])
     }
 
-    @Test func midsummerUsesIndividualBeats() throws {
-        let pieces = try Self.pieces()
-        let piece = try #require(pieces.first { $0.id == "MD-fairies" })
-        
-        #expect(piece.beatMap.beats.count == 121)
-        #expect(piece.beatMap.beatsPerBar == 2)
-        #expect(piece.beatMap.swingsPerBeat == 1)
-        #expect(piece.performer == "National Taiwan University Symphony Orchestra")
-        #expect(DownbeatMeter.unsuitable.contains(piece.id))
-    }
-
-    @Test func overture1812UsesIndividualBeats() throws {
-        let pieces = try Self.pieces()
-        let piece = try #require(pieces.first { $0.id == "1812-opening" })
-        
-        #expect(piece.beatMap.beats.count == 127)
-        #expect(piece.beatMap.beats[0] == 0.33)
-        #expect(piece.beatMap.beatsPerBar == 4)
-        #expect(piece.beatMap.swingsPerBeat == 1)
-        #expect(piece.performer == "National Taiwan University Symphony Orchestra")
-        #expect(DownbeatMeter.unsuitable.contains(piece.id))
+    /// 悲愴 Dead 整段都在 Despair 裡（Despair 的 190.66 到 308.68 秒），所以拿掉了。
+    @Test func pathetiqueDropsTheRepeatedClip() throws {
+        #expect(Repertoire.locate("T6-4-dead") == nil)
+        #expect(!(try Self.pieces()).contains { $0.id == "T6-4-dead" })
     }
 
     @Test func romeoAndJulietUsesLntsFourClips() throws {
@@ -77,20 +62,9 @@ struct ClipsTests {
         for id in ids {
             let piece = try #require(pieces.first { $0.id == id })
             #expect(piece.performer == Repertoire.ntuso)
-            #expect(DownbeatMeter.unsuitable.contains(id), "每一拍一點的初稿，不考第一拍")
+            #expect(piece.handTapped == true)
         }
         #expect(!pieces.contains { $0.id == "TRJ-clip1" })
-    }
-
-    @Test func everyWorkIsSelectableInBeatTapper() throws {
-        var pieces = Dictionary(try Self.pieces().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        pieces[ClickTrack.piece.id] = ClickTrack.piece
-        let library = Repertoire.tapperLibrary(pieces: pieces)
-        for work in Repertoire.works where work.id != "tempotest" {
-            let group = try #require(library.first { $0.work.id == work.id })
-            #expect(group.pieces.map(\.id) == work.movements.flatMap(\.segments).map(\.pieceID))
-        }
-        #expect(library.first { $0.work.id == "tempotest" } == nil)
     }
 
     /// 片段代號統一成「作品-樂章-名稱」（序曲沒有樂章），每段都有名字。
