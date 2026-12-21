@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// 正式流程：選曲 → 場地 → 指揮台 → 收拍或曲終。
+/// 兩個分頁：指揮（選曲 → 場地 → 指揮台 → 收拍或曲終）和「抓第一拍」小遊戲。
 /// 開發工具（測試台、拍點標記、揮拍測試）收在首頁設定的「開發者」區。
 struct ContentView: View {
     @StateObject private var app = AppModel()
@@ -28,6 +28,24 @@ struct ContentView: View {
     }
 
     private var main: some View {
+        TabView(selection: $app.selectedTab) {
+            conduct
+                .tabItem { Label("Conduct", systemImage: "wand.and.stars") }
+                .tag(AppTab.conduct)
+            DownbeatTab()
+                .tabItem { Label("Downbeat", systemImage: "metronome") }
+                .tag(AppTab.downbeat)
+        }
+        // 兩個分頁共用一台播放器：換分頁就停掉正在播的，不會兩邊搶。
+        // 指揮台、場地和遊戲畫面都藏起分頁列，所以只會從首頁或選曲換分頁。
+        .onChange(of: app.selectedTab) { _, _ in app.audio.resetPosition() }
+        .environmentObject(app)
+        .task { Archive.migrateRenamedPieces(in: modelContext) }
+        .tint(Palette.horsehair)
+        .preferredColorScheme(.dark)
+    }
+
+    private var conduct: some View {
         NavigationStack(path: $app.path) {
             HomeView(zoom: zoom)
                 .navigationDestination(for: Route.self) { route in
@@ -35,17 +53,25 @@ struct ContentView: View {
                     case .hall(let pieceID):
                         HallView(pieceID: pieceID)
                             .zoomTransition(id: Repertoire.locate(pieceID)?.work.id ?? pieceID, in: zoom)
+                            .hidesTabBar()
                     case .podium(let pieceID):
                         PodiumView(pieceID: pieceID, audio: app.audio)
-                    case .downbeatGame:
-                        DownbeatGameView(audio: app.audio, pieces: app.gamePieces)
+                            .hidesTabBar()
                     }
                 }
         }
-        .environmentObject(app)
-        .task { Archive.migrateRenamedPieces(in: modelContext) }
-        .tint(Palette.horsehair)
-        .preferredColorScheme(.dark)
+    }
+}
+
+private extension View {
+    /// 演出中的畫面不要分頁列。
+    @ViewBuilder
+    func hidesTabBar() -> some View {
+        #if os(iOS)
+        self.toolbar(.hidden, for: .tabBar)
+        #else
+        self
+        #endif
     }
 }
 

@@ -16,9 +16,11 @@ enum DebugScreen: String {
         switch self {
         case .hall: return [.hall(pieceID: Self.pieceID)]
         case .podium: return [.hall(pieceID: Self.pieceID), .podium(pieceID: Self.pieceID)]
-        case .game: return [.downbeatGame]
-        case .home, .settings, .finale, .tapper: return []
+        case .home, .settings, .finale, .tapper, .game: return []
         }
     }
+
+    /// 打開哪個分頁：`-screen game` 是小遊戲的選曲。
+    var tab: AppTab { self == .game ? .downbeat : .conduct }
 }
 #endif

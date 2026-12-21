@@ -1,12 +1,16 @@
 import SwiftUI
 import Combine
 
-/// 正式流程的路線：選曲 → 場地 → 指揮台（曲終在指揮台上浮出）；另外從首頁進小遊戲。
+/// 正式流程的路線：選曲 → 場地 → 指揮台（曲終在指揮台上浮出）。
 nonisolated enum Route: Hashable, Sendable {
     case hall(pieceID: String)
     case podium(pieceID: String)
-    /// 「抓第一拍」小遊戲。
-    case downbeatGame
+}
+
+/// 下方的兩個分頁：指揮、「抓第一拍」小遊戲。
+nonisolated enum AppTab: Hashable, Sendable {
+    case conduct
+    case downbeat
 }
 
 /// 整個 App 共用的狀態：播放器、讀進來的曲目、導覽路徑和演出設定。
@@ -14,6 +18,7 @@ final class AppModel: ObservableObject {
     let audio = AudioManager()
 
     @Published var path: [Route] = []
+    @Published var selectedTab: AppTab = .conduct
     /// bundle 裡讀到的曲目，以 id 查詢。
     @Published private(set) var pieces: [String: Piece] = [:]
 
@@ -60,6 +65,7 @@ final class AppModel: ObservableObject {
         pieces = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         #if DEBUG
         path = DebugScreen.current?.path ?? []
+        selectedTab = DebugScreen.current?.tab ?? .conduct
         #endif
     }
 
@@ -77,11 +83,11 @@ final class AppModel: ObservableObject {
         pieces[program.segment.pieceID]?.performer ?? program.work.performer
     }
 
-    /// 小遊戲輪流播的片段：節目單上有音檔的樂曲（不含節拍器）。
+    /// 小遊戲能選的片段：節目單上有音檔、親手標過第一拍的樂曲（不含節拍器），照節目單順序。
     var gamePieces: [Piece] {
         Repertoire.works.flatMap(\.movements).flatMap(\.segments)
             .compactMap { pieces[$0.pieceID] }
-            .filter { $0.id != ClickTrack.piece.id && !DownbeatMeter.unsuitable.contains($0.id) }
+            .filter(DownbeatMeter.isPlayable)
     }
 
     /// 先把曲目載進播放器（已經載好、模式也一樣就不動）。

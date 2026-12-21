@@ -1,69 +1,68 @@
 import Foundation
 import Combine
 
-/// 「抓第一拍」小遊戲的進行：輪流播 App 裡的片段，每揮一下交給 `DownbeatRound` 判定。
+/// 「抓第一拍」小遊戲的一局：一首片段、原速，從頭播到尾，每揮一下交給 `DownbeatRound` 判定。
 ///
-/// 像小恐龍一樣沒有終點：一首片段撐過去，就換下一首、速度快一點（每首 +6%，最多 1.36 倍）。
+/// 揮錯不會停：整首播完才結算正確率。
 /// 只用播放器和揮拍偵測，不經過 `Conductor`：音樂照錄音的速度走，不會跟著你變速，
 /// 這樣才練得到「不被音樂帶走、自己穩穩打在第一拍」。
 final class DownbeatGame: ObservableObject {
     enum Stage: Equatable {
         case ready
-        /// 換曲之間的過場（顯示「Level 2 · 1.06×」）。
-        case intro
         case playing
-        case over
+        case finished
     }
 
     /// 畫在跑道上的一下揮拍。
     struct Mark: Identifiable, Equatable {
-        enum Kind { case perfect, good, slip, fatal }
+        enum Kind { case perfect, good, stray, missed }
         let id = UUID()
         /// 在這首片段的第幾小節（有小數）。
         let position: Double
         let kind: Kind
     }
 
+    let piece: Piece
+    let audio: AudioManager
+    let detector = BeatDetector()
+
     @Published private(set) var stage: Stage = .ready
-    @Published private(set) var piece: Piece?
-    /// 這一輪的第幾首（從 1 算）。
-    @Published private(set) var level = 1
-    @Published private(set) var rate = 1.0
-    @Published private(set) var score = 0
-    /// 連續幾下「完美」。
-    @Published private(set) var perfectStreak = 0
-    /// 剛剛那一下的評語（Perfect、Good…）。
+    @Published private(set) var round: DownbeatRound
+    /// 剛剛那一下的評語（Perfect、Beat 3、Missed…）。
     @Published private(set) var feedback: String?
     @Published private(set) var feedbackCount = 0
     @Published private(set) var marks: [Mark] = []
-    @Published private(set) var death: DownbeatRound.Death?
-    @Published private(set) var best: Int
+    /// 這首之前的最佳正確率（0…1）。
+    @Published private(set) var best: Double?
     @Published private(set) var isNewBest = false
 
-    private(set) var round: DownbeatRound?
     /// 沒在播放時跑道停在哪裡。
-    private var frozenPosition: Double = -0.6
-
-    let audio: AudioManager
-    let detector = BeatDetector()
-    private let pieces: [Piece]
-    private var queue: [Piece] = []
+    private var frozenPosition: Double
     private var loop: Task<Void, Never>?
 
-    private static let bestKey = "downbeatBest"
-
-    init(audio: AudioManager, pieces: [Piece]) {
+    init(audio: AudioManager, piece: Piece) {
         self.audio = audio
-        self.pieces = pieces
-        best = UserDefaults.standard.integer(forKey: Self.bestKey)
+        self.piece = piece
+        let round = Self.newRound(for: piece)
+        self.round = round
+        frozenPosition = round.barPosition(atSourceTime: 0)
+        best = DownbeatBest.accuracy(for: piece.id)
         detector.onBeat = { [weak self] beat in self?.swing(beat) }
     }
 
-    var hasPieces: Bool { !pieces.isEmpty }
+    private static func newRound(for piece: Piece) -> DownbeatRound {
+        DownbeatRound(map: piece.beatMap, meter: DownbeatMeter.meter(for: piece))
+    }
 
     // MARK: - 進出
 
-    func appear() { detector.start() }
+    func appear() {
+        detector.start()
+        // 用原本的混音（協奏曲也一樣），原速。
+        audio.load(piece)
+        audio.playbackRate = 1
+        audio.fadeMusic(to: 1, over: 0)
+    }
 
     func leave() {
         loop?.cancel()
@@ -75,115 +74,96 @@ final class DownbeatGame: ObservableObject {
         stage = .ready
     }
 
-    /// 開始新的一輪：片段洗牌，從原速開始。
+    /// 從頭開始一局。
     func start() {
-        guard hasPieces else { return }
         loop?.cancel()
-        score = 0
-        perfectStreak = 0
-        death = nil
-        isNewBest = false
+        round = Self.newRound(for: piece)
+        frozenPosition = round.barPosition(atSourceTime: 0)
         feedback = nil
         marks = []
-        queue = pieces.shuffled()
+        isNewBest = false
+        best = DownbeatBest.accuracy(for: piece.id)
+        if audio.piece?.id != piece.id || audio.isConcerto { audio.load(piece) }
+        audio.playbackRate = 1
+        audio.fadeMusic(to: 1, over: 0)
         loop = Task { [weak self] in await self?.run() }
     }
 
     /// 模擬器、或不想揮手機時：點畫面或按空白鍵當作一下。
     func tap() { detector.simulateBeat() }
 
-    // MARK: - 一首接一首
+    // MARK: - 播放
 
     private func run() async {
-        var index = 0
+        // 從音檔開頭播，讓第一拍前的音樂先出來，聽得到速度。
+        audio.play(fromSourceTime: 0)
+        stage = .playing
         while !Task.isCancelled {
-            let piece = queue[index % queue.count]
-            let rate = min(1 + 0.06 * Double(index), 1.36)
-            let next = DownbeatRound(map: piece.beatMap, meter: DownbeatMeter.meter(for: piece), rate: rate)
-            self.piece = piece
-            self.rate = rate
-            level = index + 1
-            round = next
-            marks = []
-            frozenPosition = next.barPosition(atSourceTime: 0)
-            stage = .intro
-
-            audio.load(piece)
-            audio.playbackRate = Float(rate)
-            audio.fadeMusic(to: 1, over: 0)
-            try? await Task.sleep(for: .seconds(1.6))
-            guard !Task.isCancelled else { return }
-
-            // 從音檔開頭播，讓第一拍前的音樂先出來，聽得到速度。
-            audio.play(fromSourceTime: 0)
-            stage = .playing
-
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(16))
-                guard stage == .playing, var current = round else { return }
-                guard audio.isPlaying, let time = audibleSourceTime() else { break } // 片段播完了
-                if let event = current.advance(toSourceTime: time) {
-                    round = current
-                    handle(event, at: current.barPosition(atSourceTime: time))
-                    return
-                }
-                round = current
-                if current.isFinished(atSourceTime: time) { break }
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled, stage == .playing else { return }
+            guard audio.isPlaying, let time = audibleSourceTime() else { break } // 音檔播完了
+            for event in round.advance(toSourceTime: time) {
+                if case .missed(let bar) = event { handle(event, at: Double(bar - 1)) }
             }
-            guard !Task.isCancelled else { return }
-
-            // 撐過這一首：音樂收住，換下一首。
-            frozenPosition = position()
-            audio.pause(fade: 0.5)
-            stage = .intro
-            try? await Task.sleep(for: .seconds(0.6))
-            index += 1
+            if round.isFinished(atSourceTime: time) { break }
         }
+        guard !Task.isCancelled else { return }
+        // 音檔比最後一拍先結束時，剩下沒揮的第 1 拍也要算漏掉。
+        for event in round.advance(toSourceTime: .greatestFiniteMagnitude) {
+            if case .missed(let bar) = event { handle(event, at: Double(bar - 1)) }
+        }
+        finish()
+    }
+
+    private func finish() {
+        frozenPosition = position()
+        loop = nil
+        audio.pause(fade: 0.8)
+        if let accuracy = round.accuracy, round.scoredBars > 0 {
+            if accuracy > (best ?? -1) {
+                isNewBest = best != nil || accuracy > 0
+                DownbeatBest.set(accuracy, for: piece.id)
+            }
+        }
+        stage = .finished
     }
 
     // MARK: - 判定
 
     private func audibleSourceTime() -> Double? {
-        guard let beat = audio.currentBeat, let map = piece?.beatMap else { return nil }
-        return map.time(atBeat: beat)
+        guard let beat = audio.currentBeat else { return nil }
+        return piece.beatMap.time(atBeat: beat)
     }
 
     /// 跑道目前在第幾小節（有小數）。
     func position() -> Double {
-        guard stage == .playing, let round, let time = audibleSourceTime() else { return frozenPosition }
+        guard stage == .playing, let time = audibleSourceTime() else { return frozenPosition }
         let value = round.barPosition(atSourceTime: time)
         frozenPosition = value
         return value
     }
 
     private func swing(_ beat: ConductorBeat) {
-        guard stage == .playing, var current = round, let map = piece?.beatMap,
-              let heard = audio.audibleBeat(atHost: beat.time) else { return }
-        let time = map.time(atBeat: heard)
-        let event = current.swing(atSourceTime: time)
-        round = current
-        handle(event, at: current.barPosition(atSourceTime: time))
+        guard stage == .playing, let heard = audio.audibleBeat(atHost: beat.time) else { return }
+        let time = piece.beatMap.time(atBeat: heard)
+        let event = round.swing(atSourceTime: time)
+        handle(event, at: round.barPosition(atSourceTime: time))
     }
 
     private func handle(_ event: DownbeatRound.Event, at position: Double) {
         switch event {
         case .ignored:
             return
-        case .hit(_, let offset, let perfect):
-            score += 1
-            perfectStreak = perfect ? perfectStreak + 1 : 0
+        case .hit(_, let offset, let perfect, let warmup):
             marks.append(Mark(position: position, kind: perfect ? .perfect : .good))
-            if perfect {
-                say(perfectStreak > 1 ? "Perfect ×\(perfectStreak)" : "Perfect")
-            } else {
-                say(offset < 0 ? "Good · a touch early" : "Good · a touch late")
-            }
-        case .warmupSlip:
-            marks.append(Mark(position: position, kind: .slip))
-            say("Warm-up · beat one only")
-        case .died(let reason):
-            marks.append(Mark(position: position, kind: .fatal))
-            die(reason)
+            let word = perfect ? "Perfect" : (offset < 0 ? "Good · early" : "Good · late")
+            say(warmup ? "Warm-up · \(word)" : word)
+        case .stray(let stray, let warmup):
+            marks.append(Mark(position: position, kind: .stray))
+            say(warmup ? "Warm-up · \(stray.word)" : stray.word)
+        case .missed:
+            marks.append(Mark(position: position, kind: .missed))
+            say("Missed")
         }
         if marks.count > 24 { marks.removeFirst(marks.count - 24) }
     }
@@ -192,40 +172,42 @@ final class DownbeatGame: ObservableObject {
         feedback = text
         feedbackCount += 1
     }
+}
 
-    private func die(_ reason: DownbeatRound.Death) {
-        loop?.cancel()
-        loop = nil
-        frozenPosition = position()
-        death = reason
-        stage = .over
-        audio.pause(fade: 0.35)
-        if score > best {
-            best = score
-            isNewBest = true
-            UserDefaults.standard.set(best, forKey: Self.bestKey)
+extension DownbeatRound.Stray {
+    /// 揮完那一下的短評。
+    var word: String {
+        switch self {
+        case .wrongBeat(_, let beat): return "Beat \(beat)"
+        case .early: return "Too early"
+        case .late: return "Too late"
         }
     }
 }
 
-extension DownbeatRound.Death {
-    /// 出局畫面的大標。
-    var headline: String {
-        switch self {
-        case .wrongBeat(_, let beat): return "That was beat \(beat)"
-        case .early: return "Too early"
-        case .late: return "Too late"
-        case .missed: return "Missed the downbeat"
+extension DownbeatRound {
+    /// 結算卡上的一句話。
+    var verdict: String {
+        guard let accuracy else { return "Swing on beat one to score." }
+        switch accuracy {
+        case 0.95...: return "Rock steady. The orchestra could set its watch by you."
+        case 0.85..<0.95: return "Solid downbeats. A few slipped by."
+        case 0.7..<0.85: return "Getting there. Listen for where each bar lands."
+        case 0.5..<0.7: return "The music is pulling you around. Count the bar in your head."
+        default: return "Lost the pulse. Try a slower piece first."
         }
     }
+}
 
-    /// 出局畫面的小字。
-    var detail: String {
-        switch self {
-        case .wrongBeat(let bar, _): return "Bar \(bar) · only beat one counts"
-        case .early(let bar, let seconds): return String(format: "Bar %d · %.2f s before beat one", bar, seconds)
-        case .late(let bar, let seconds): return String(format: "Bar %d · %.2f s after beat one", bar, seconds)
-        case .missed(let bar): return "Bar \(bar) · the music kept going without you"
-        }
+/// 每首片段的最佳正確率，存在 UserDefaults。
+enum DownbeatBest {
+    private static func key(_ pieceID: String) -> String { "downbeatBest.\(pieceID)" }
+
+    static func accuracy(for pieceID: String) -> Double? {
+        UserDefaults.standard.object(forKey: key(pieceID)) as? Double
+    }
+
+    static func set(_ accuracy: Double, for pieceID: String) {
+        UserDefaults.standard.set(accuracy, forKey: key(pieceID))
     }
 }

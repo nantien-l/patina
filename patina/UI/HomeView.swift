@@ -91,13 +91,6 @@ struct HomeView: View {
             .accessibilityElement(children: .combine)
             Spacer()
             Button {
-                app.path.append(.downbeatGame)
-            } label: {
-                Image(systemName: "metronome")
-            }
-            .buttonStyle(GlassCircleStyle())
-            .accessibilityLabel("Downbeat mini game")
-            Button {
                 showsArchive = true
             } label: {
                 Image(systemName: "clock.arrow.circlepath")
