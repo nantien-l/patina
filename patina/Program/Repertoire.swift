@@ -144,7 +144,7 @@ enum Repertoire {
              catalogue: "Festival Overture, Op. 49", shortCatalogue: "Op. 49",
              winding: .tannhauser, cloth: Palette.pernambuco, performer: ntuso,
              movements: [
-                Movement(numeral: "Ov.", tempo: "", name: "Overture", segments: [
+                Movement(numeral: "Ov.", tempo: "Overture", name: "Overture", segments: [
                     Segment(pieceID: "1812-clip1", label: nil),
                 ]),
              ]),

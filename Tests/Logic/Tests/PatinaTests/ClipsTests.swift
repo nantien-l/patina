@@ -110,6 +110,7 @@ struct ClipsTests {
             
             let located = Repertoire.locate(pieceID)
             #expect(located?.work.id == workID)
+            #expect(located?.movement.tempo.trimmingCharacters(in: .whitespaces).isEmpty == false)
         }
         
         #expect(library.first { $0.work.id == "tempotest" } == nil)
