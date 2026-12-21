@@ -1,5 +1,5 @@
 {
-  "audioFile": "B3-3movt.m4a",
+  "audioFile": "B3-3-scherzo.m4a",
   "beatMap": {
     "beats": [
       0.06,
@@ -195,6 +195,6 @@
     "swingsPerBeat": 1
   },
   "composer": "貝多芬",
-  "id": "B3-3movt",
-  "title": "第三號交響曲〈英雄〉第三樂章"
+  "id": "B3-3-scherzo",
+  "title": "第三號交響曲〈英雄〉第三樂章・Scherzo"
 }

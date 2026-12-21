@@ -49,14 +49,14 @@ enum Repertoire {
              winding: .newWorld, cloth: Palette.forest, performer: ntuso,
              movements: [
                 Movement(numeral: "I.", tempo: "Adagio – Allegro molto", name: "1st Movement", segments: [
-                    Segment(pieceID: "Dvorak-9-mov1-clip1", label: "Segment 1"),
-                    Segment(pieceID: "Dvorak-9-mov1-clip2-end", label: "Ending"),
+                    Segment(pieceID: "D9-1-intro", label: "Introduction"),
+                    Segment(pieceID: "D9-1-ending", label: "Ending"),
                 ]),
                 Movement(numeral: "II.", tempo: "Largo", name: "2nd Movement", segments: [
-                    Segment(pieceID: "Dvorak-9-mov2-clip1", label: nil),
+                    Segment(pieceID: "D9-2-theme", label: "Theme"),
                 ]),
                 Movement(numeral: "IV.", tempo: "Allegro con fuoco", name: "4th Movement", segments: [
-                    Segment(pieceID: "Dvorak-9-mov4-theEpicOne", label: nil),
+                    Segment(pieceID: "D9-4-epic", label: "Epic"),
                 ]),
              ]),
         Work(id: "eroica", composer: "Beethoven", title: "Eroica",
@@ -64,16 +64,16 @@ enum Repertoire {
              winding: .eroica, cloth: Palette.frog, performer: ntuso,
              movements: [
                 Movement(numeral: "I.", tempo: "Allegro con brio", name: "1st Movement", segments: [
-                    Segment(pieceID: "B3-1", label: nil),
+                    Segment(pieceID: "B3-1-opening", label: "Opening"),
                 ]),
                 Movement(numeral: "II.", tempo: "Marcia funebre", name: "2nd Movement", segments: [
-                    Segment(pieceID: "B3-fugue", label: "Fugue"),
+                    Segment(pieceID: "B3-2-fugue", label: "Fugue"),
                 ]),
                 Movement(numeral: "III.", tempo: "Scherzo", name: "3rd Movement", segments: [
-                    Segment(pieceID: "B3-3movt", label: nil),
+                    Segment(pieceID: "B3-3-scherzo", label: "Scherzo"),
                 ]),
                 Movement(numeral: "IV.", tempo: "Finale", name: "4th Movement", segments: [
-                    Segment(pieceID: "B3-ending", label: "Ending"),
+                    Segment(pieceID: "B3-4-ending", label: "Ending"),
                 ]),
              ]),
         Work(id: "pathetique", composer: "Tchaikovsky", title: "Pathétique",
@@ -81,13 +81,13 @@ enum Repertoire {
              winding: .pathetique, cloth: Palette.oxblood, performer: ntuso,
              movements: [
                 Movement(numeral: "I.", tempo: "Adagio – Allegro non troppo", name: "1st Movement", segments: [
-                    Segment(pieceID: "T6-madness", label: "Madness"),
-                    Segment(pieceID: "T6-mercy", label: "Mercy"),
+                    Segment(pieceID: "T6-1-madness", label: "Madness"),
+                    Segment(pieceID: "T6-1-mercy", label: "Mercy"),
                 ]),
                 Movement(numeral: "IV.", tempo: "Adagio lamentoso", name: "4th Movement", segments: [
-                    Segment(pieceID: "T6-sadness", label: "Sadness"),
-                    Segment(pieceID: "T6-Despair", label: "Despair"),
-                    Segment(pieceID: "T6-Dead", label: "Dead"),
+                    Segment(pieceID: "T6-4-sadness", label: "Sadness"),
+                    Segment(pieceID: "T6-4-despair", label: "Despair"),
+                    Segment(pieceID: "T6-4-dead", label: "Dead"),
                 ]),
              ]),
         Work(id: "tannhauser", composer: "Wagner", title: "Tannhäuser",
@@ -95,7 +95,7 @@ enum Repertoire {
              winding: .tannhauser, cloth: Palette.pernambuco, performer: ntuso,
              movements: [
                 Movement(numeral: "Ov.", tempo: "Andante maestoso – Allegro", name: "Overture", segments: [
-                    Segment(pieceID: "W-Beggining", label: "Beginning"),
+                    Segment(pieceID: "W-beginning", label: "Beginning"),
                     Segment(pieceID: "W-crazy", label: "Crazy"),
                     Segment(pieceID: "W-ending", label: "Ending"),
                 ]),
@@ -105,15 +105,15 @@ enum Repertoire {
              winding: .rach2, cloth: Palette.midnight, performer: "Chun-Chieh Yen, piano\n\(ntuso)",
              movements: [
                 Movement(numeral: "I.", tempo: "Moderato", name: "1st Movement", segments: [
-                    Segment(pieceID: "R2-movt1", label: "Theme"),
-                    Segment(pieceID: "R2-movt1-high", label: "High"),
+                    Segment(pieceID: "R2-1-theme", label: "Theme"),
+                    Segment(pieceID: "R2-1-high", label: "High"),
                 ]),
                 Movement(numeral: "II.", tempo: "Adagio sostenuto", name: "2nd Movement", segments: [
-                    Segment(pieceID: "R2-movt2", label: nil),
+                    Segment(pieceID: "R2-2-ending", label: "Ending"),
                 ]),
                 Movement(numeral: "III.", tempo: "Allegro scherzando", name: "3rd Movement", segments: [
-                    Segment(pieceID: "R2-movt3-entry", label: "Entry"),
-                    Segment(pieceID: "R2-ending", label: "Ending"),
+                    Segment(pieceID: "R2-3-entry", label: "Entry"),
+                    Segment(pieceID: "R2-3-ending", label: "Ending"),
                 ]),
              ]),
         Work(id: "brahms4", composer: "Brahms", title: "Brahms 4",
@@ -129,23 +129,27 @@ enum Repertoire {
              winding: .newWorld, cloth: Palette.midnight, performer: ntuso,
              movements: [
                 Movement(numeral: "Ov.", tempo: "Allegro di molto", name: "Overture", segments: [
-                    Segment(pieceID: "MD-clip", label: nil),
+                    Segment(pieceID: "MD-fairies", label: "Fairies"),
                 ]),
              ]),
         Work(id: "romeoJuliet", composer: "Tchaikovsky", title: "Romeo and Juliet",
              catalogue: "Fantasy Overture, TH 42", shortCatalogue: "TH 42",
              winding: .pathetique, cloth: Palette.oxblood, performer: ntuso,
              movements: [
-                Movement(numeral: "Ov.", tempo: "Allegro giusto", name: "Fantasy Overture", segments: [
-                    Segment(pieceID: "TRJ-clip1", label: nil),
+                Movement(numeral: "Ov.", tempo: "Andante – Allegro giusto", name: "Fantasy Overture", segments: [
+                    Segment(pieceID: "TRJ-first-attempt", label: "First Attempt"),
+                    Segment(pieceID: "TRJ-ultra-hard", label: "Ultra Hard"),
+                    Segment(pieceID: "TRJ-epic", label: "Epic"),
+                    Segment(pieceID: "TRJ-struggle", label: "Struggle"),
                 ]),
              ]),
         Work(id: "overture1812", composer: "Tchaikovsky", title: "1812 Overture",
              catalogue: "Festival Overture, Op. 49", shortCatalogue: "Op. 49",
              winding: .tannhauser, cloth: Palette.pernambuco, performer: ntuso,
              movements: [
-                Movement(numeral: "Ov.", tempo: "Overture", name: "Overture", segments: [
-                    Segment(pieceID: "1812-clip1", label: nil),
+                Movement(numeral: "Ov.", tempo: "Largo – Allegro giusto", name: "Overture", segments: [
+                    Segment(pieceID: "1812-opening", label: "Opening"),
+                    Segment(pieceID: "1812-ending", label: "Ending"),
                 ]),
              ]),
         // 節拍器：沒有音樂，測試變速用；流程和樂曲完全一樣。
@@ -158,6 +162,35 @@ enum Repertoire {
                 ]),
              ]),
     ]
+
+    /// 2026-12-21 片段統一改名前的舊代號 → 新代號。舊的演出紀錄和已標拍點靠這張表接上。
+    /// 羅密歐與茱麗葉的 TRJ-clip1 換成別段音樂，沒有對應。
+    static let renamedIDs: [String: String] = [
+        "Dvorak-9-mov1-clip1": "D9-1-intro",
+        "Dvorak-9-mov1-clip2-end": "D9-1-ending",
+        "Dvorak-9-mov2-clip1": "D9-2-theme",
+        "Dvorak-9-mov4-theEpicOne": "D9-4-epic",
+        "B3-1": "B3-1-opening",
+        "B3-fugue": "B3-2-fugue",
+        "B3-3movt": "B3-3-scherzo",
+        "B3-ending": "B3-4-ending",
+        "T6-madness": "T6-1-madness",
+        "T6-mercy": "T6-1-mercy",
+        "T6-sadness": "T6-4-sadness",
+        "T6-Despair": "T6-4-despair",
+        "T6-Dead": "T6-4-dead",
+        "W-Beggining": "W-beginning",
+        "R2-movt1": "R2-1-theme",
+        "R2-movt1-high": "R2-1-high",
+        "R2-movt2": "R2-2-ending",
+        "R2-movt3-entry": "R2-3-entry",
+        "R2-ending": "R2-3-ending",
+        "MD-clip": "MD-fairies",
+        "1812-clip1": "1812-opening",
+    ]
+
+    /// 舊代號換成新代號；本來就是新的就原樣回傳。
+    static func currentID(_ pieceID: String) -> String { renamedIDs[pieceID] ?? pieceID }
 
     /// 一次演出：哪部作品、哪個樂章、哪一段。
     struct Program: Hashable {
@@ -172,6 +205,7 @@ enum Repertoire {
     }
 
     static func locate(_ pieceID: String) -> Program? {
+        let pieceID = currentID(pieceID)
         for work in works {
             for movement in work.movements {
                 if let segment = movement.segments.first(where: { $0.pieceID == pieceID }) {

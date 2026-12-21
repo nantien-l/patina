@@ -1,5 +1,5 @@
 {
-  "audioFile": "T6-mercy.m4a",
+  "audioFile": "T6-1-mercy.m4a",
   "beatMap": {
     "beats": [
       2.804,
@@ -39,6 +39,6 @@
     "swingsPerBeat": 4
   },
   "composer": "柴可夫斯基",
-  "id": "T6-mercy",
+  "id": "T6-1-mercy",
   "title": "第六號交響曲〈悲愴〉第一樂章・Mercy"
 }

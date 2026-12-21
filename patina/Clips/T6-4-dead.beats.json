@@ -1,5 +1,5 @@
 {
-  "audioFile": "T6-Dead.m4a",
+  "audioFile": "T6-4-dead.m4a",
   "beatMap": {
     "beats": [
       3.622,
@@ -52,6 +52,6 @@
     "swingsPerBeat": 3
   },
   "composer": "柴可夫斯基",
-  "id": "T6-Dead",
+  "id": "T6-4-dead",
   "title": "第六號交響曲〈悲愴〉第四樂章・Dead"
 }

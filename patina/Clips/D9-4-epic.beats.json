@@ -1,5 +1,5 @@
 {
-  "audioFile": "Dvorak-9-mov4-theEpicOne.m4a",
+  "audioFile": "D9-4-epic.m4a",
   "beatMap": {
     "beats": [
       1.33,
@@ -70,6 +70,6 @@
     "swingsPerBeat": 2
   },
   "composer": "德弗札克",
-  "id": "Dvorak-9-mov4-theEpicOne",
-  "title": "第九號交響曲〈新世界〉第四樂章"
+  "id": "D9-4-epic",
+  "title": "第九號交響曲〈新世界〉第四樂章・Epic"
 }

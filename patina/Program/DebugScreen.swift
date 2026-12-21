@@ -9,7 +9,7 @@ enum DebugScreen: String {
         UserDefaults.standard.string(forKey: "screen").flatMap(DebugScreen.init(rawValue:))
     }
 
-    private static let pieceID = "Dvorak-9-mov4-theEpicOne"
+    private static let pieceID = "D9-4-epic"
 
     var path: [Route] {
         switch self {

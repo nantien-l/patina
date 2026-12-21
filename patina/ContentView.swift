@@ -1,10 +1,12 @@
 import SwiftUI
+import SwiftData
 
 /// 正式流程：選曲 → 場地 → 指揮台 → 收拍或曲終。
 /// 開發工具（測試台、拍點標記、揮拍測試）收在首頁設定的「開發者」區。
 struct ContentView: View {
     @StateObject private var app = AppModel()
     @Namespace private var zoom
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         #if DEBUG
@@ -41,6 +43,7 @@ struct ContentView: View {
                 }
         }
         .environmentObject(app)
+        .task { Archive.migrateRenamedPieces(in: modelContext) }
         .tint(Palette.horsehair)
         .preferredColorScheme(.dark)
     }

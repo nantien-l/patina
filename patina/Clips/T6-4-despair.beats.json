@@ -1,5 +1,5 @@
 {
-  "audioFile": "T6-Despair.m4a",
+  "audioFile": "T6-4-despair.m4a",
   "beatMap": {
     "beats": [
       0.289,
@@ -143,6 +143,6 @@
     "swingsPerBeat": 3
   },
   "composer": "柴可夫斯基",
-  "id": "T6-Despair",
+  "id": "T6-4-despair",
   "title": "第六號交響曲〈悲愴〉第四樂章・Despair"
 }

@@ -1,5 +1,5 @@
 {
-  "audioFile": "Dvorak-9-mov1-clip2-end.m4a",
+  "audioFile": "D9-1-ending.m4a",
   "beatMap": {
     "beats": [
       1.338,
@@ -79,6 +79,6 @@
     "pickupStart": 0.0
   },
   "composer": "德弗札克",
-  "id": "Dvorak-9-mov1-clip2-end",
-  "title": "第九號交響曲〈新世界〉第一樂章・結尾"
+  "id": "D9-1-ending",
+  "title": "第九號交響曲〈新世界〉第一樂章・Ending"
 }

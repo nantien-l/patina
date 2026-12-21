@@ -174,32 +174,41 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
 /// 小遊戲用的拍號：地圖常常一小節只記一個點，這裡補上實際一小節有幾拍。
 nonisolated enum DownbeatMeter {
     static let known: [String: Int] = [
-        "Dvorak-9-mov1-clip1": 4,        // Adagio 4/8
-        "Dvorak-9-mov1-clip2-end": 2,    // Allegro molto 2/4
-        "Dvorak-9-mov2-clip1": 4,        // Largo 4/4
-        "Dvorak-9-mov4-theEpicOne": 4,   // Allegro con fuoco 4/4
-        "T6-madness": 4,                 // Allegro vivo 4/4
-        "T6-mercy": 4,                   // Andante 4/4
-        "T6-sadness": 3,                 // Adagio lamentoso 3/4
-        "T6-Despair": 3,                 // Andante 3/4
-        "T6-Dead": 3,                    // Andante 3/4
-        "W-Beggining": 3,                // Andante maestoso 3/4
+        "D9-1-intro": 4,        // Adagio 4/8
+        "D9-1-ending": 2,    // Allegro molto 2/4
+        "D9-2-theme": 4,        // Largo 4/4
+        "D9-4-epic": 4,   // Allegro con fuoco 4/4
+        "T6-1-madness": 4,                 // Allegro vivo 4/4
+        "T6-1-mercy": 4,                   // Andante 4/4
+        "T6-4-sadness": 3,                 // Adagio lamentoso 3/4
+        "T6-4-despair": 3,                 // Andante 3/4
+        "T6-4-dead": 3,                    // Andante 3/4
+        "W-beginning": 3,                // Andante maestoso 3/4
         "W-crazy": 4,                    // Allegro 4/4
-        "B3-1": 3,                       // Allegro con brio 3/4
-        "B3-fugue": 2,                   // Adagio assai 2/4
-        "B3-3movt": 3,                   // Scherzo 3/4
-        "B3-ending": 2,                  // Presto 2/4
-        "R2-movt1": 4,                   // Moderato，記譜 2/2，照四分音符數
-        "R2-movt1-high": 4,              // Maestoso，同上
-        "R2-movt2": 4,                   // Adagio sostenuto 4/4
-        "R2-movt3-entry": 2,             // Allegro scherzando 2/2
-        "R2-ending": 2,
-        "TRJ-clip1": 2, // 每小節記一點、指揮打二拍
+        "B3-1-opening": 3,                       // Allegro con brio 3/4
+        "B3-2-fugue": 2,                   // Adagio assai 2/4
+        "B3-3-scherzo": 3,                   // Scherzo 3/4
+        "B3-4-ending": 2,                  // Presto 2/4
+        "R2-1-theme": 4,                   // Moderato，記譜 2/2，照四分音符數
+        "R2-1-high": 4,              // Maestoso，同上
+        "R2-2-ending": 4,                   // Adagio sostenuto 4/4
+        "R2-3-entry": 2,             // Allegro scherzando 2/2
+        "R2-3-ending": 2,
+        "B4-1-ending": 2,                // Allegro non troppo 2/2
+        "MD-fairies": 2,                 // Allegro di molto 2/2
+        "1812-opening": 4,
+        "1812-ending": 4,
+        "TRJ-first-attempt": 4,
+        "TRJ-ultra-hard": 4,             // Allegro giusto 4/4
+        "TRJ-epic": 4,
+        "TRJ-struggle": 4,
     ]
 
     /// 地圖記的是每一拍、中途又換拍號的片段，分不出哪一點是第一拍，小遊戲不用。
     /// 拉二前兩個樂章獨奏速度很自由，拍點初稿還沒用耳朵確認過，先不拿來考人。
-    static let unsuitable: Set<String> = ["W-ending", "R2-movt1", "R2-movt1-high", "R2-movt2", "B4-1-ending", "MD-clip", "1812-clip1"]
+    /// 羅密歐與茱麗葉、1812 結尾的初稿也是每一拍一點，等 lnt 點完每小節第一拍再開放。
+    static let unsuitable: Set<String> = ["W-ending", "R2-1-theme", "R2-1-high", "R2-2-ending", "B4-1-ending", "MD-fairies", "1812-opening",
+                                              "1812-ending", "TRJ-first-attempt", "TRJ-ultra-hard", "TRJ-epic", "TRJ-struggle"]
 
     static func meter(for piece: Piece) -> Int {
         if let m = known[piece.id] { return m }

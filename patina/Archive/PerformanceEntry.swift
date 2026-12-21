@@ -62,6 +62,16 @@ enum Archive {
         try? context.save()
     }
 
+    /// 片段改名前存的演出改成新代號，同一段的紀錄才會排在一起、比得到最佳分數。
+    static func migrateRenamedPieces(in context: ModelContext) {
+        let old = Array(Repertoire.renamedIDs.keys)
+        let descriptor = FetchDescriptor<PerformanceEntry>(predicate: #Predicate<PerformanceEntry> { old.contains($0.pieceID) })
+        let entries = (try? context.fetch(descriptor)) ?? []
+        guard !entries.isEmpty else { return }
+        for entry in entries { entry.pieceID = Repertoire.currentID(entry.pieceID) }
+        try? context.save()
+    }
+
     static func bestScore(for pieceID: String, in context: ModelContext) -> Int? {
         let descriptor = FetchDescriptor<PerformanceEntry>(predicate: #Predicate<PerformanceEntry> { $0.pieceID == pieceID })
         return ((try? context.fetch(descriptor)) ?? []).compactMap(\.score).max()

@@ -47,3 +47,14 @@
 - 放進 App 前轉成 AAC（Mac 內建指令，不需要裝任何東西）：
   `afconvert -f m4af -d aac -b 256000 eroica.wav eroica.m4a`
 - **先剪好、轉好，再標拍點。** 拍點時間是對最終那個音檔算的，之後若重剪，拍點要全部重標或整體平移。
+
+## 片段命名
+
+App 裡的片段代號和檔名都用同一個格式（2026-12-21 起）：
+
+- 交響曲、協奏曲：`作品-樂章-名稱`，例如 `T6-4-despair`、`R2-1-theme`。
+- 序曲：`作品-名稱`，例如 `W-crazy`、`TRJ-epic`、`1812-ending`。
+- 作品代號：D9 新世界、B3 英雄、T6 悲愴、W 唐懷瑟、R2 拉二、B4 布四、MD 仲夏夜之夢、TRJ 羅密歐與茱麗葉、1812。
+- 名稱用小寫英文，App 上顯示成首字大寫（`ultra-hard` → Ultra Hard）。
+
+改名前的舊代號記在 `Repertoire.renamedIDs`：舊的演出紀錄、手機裡已標的拍點，打開 App 時會自動換成新代號。`recordings/clips/` 裡的原檔保持你剪的檔名。

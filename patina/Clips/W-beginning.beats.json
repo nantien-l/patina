@@ -1,5 +1,5 @@
 {
-  "audioFile": "W-Beggining.m4a",
+  "audioFile": "W-beginning.m4a",
   "beatMap": {
     "beats": [
       1.337,
@@ -38,6 +38,6 @@
     "swingsPerBeat": 3
   },
   "composer": "華格納",
-  "id": "W-Beggining",
+  "id": "W-beginning",
   "title": "〈唐懷瑟〉序曲・Beginning"
 }

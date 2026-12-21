@@ -1,5 +1,5 @@
 {
-  "audioFile": "B3-fugue.m4a",
+  "audioFile": "B3-2-fugue.m4a",
   "beatMap": {
     "beats": [
       1.621,
@@ -60,6 +60,6 @@
     "pickupStart": 0.0
   },
   "composer": "貝多芬",
-  "id": "B3-fugue",
+  "id": "B3-2-fugue",
   "title": "第三號交響曲〈英雄〉第二樂章・Fugue"
 }

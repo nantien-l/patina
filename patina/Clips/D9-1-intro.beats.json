@@ -1,5 +1,5 @@
 {
-  "audioFile": "Dvorak-9-mov1-clip1.m4a",
+  "audioFile": "D9-1-intro.m4a",
   "beatMap": {
     "beats": [
       3.285,
@@ -22,6 +22,6 @@
     "pickupStart": 2.0
   },
   "composer": "德弗札克",
-  "id": "Dvorak-9-mov1-clip1",
-  "title": "第九號交響曲〈新世界〉第一樂章・片段一"
+  "id": "D9-1-intro",
+  "title": "第九號交響曲〈新世界〉第一樂章・Introduction"
 }

@@ -1,5 +1,5 @@
 {
-  "audioFile": "R2-movt2.m4a",
+  "audioFile": "R2-2-ending.m4a",
   "beatMap": {
     "beats": [
       2.794,
@@ -44,6 +44,6 @@
     "swingsPerBeat": 4
   },
   "composer": "拉赫曼尼諾夫",
-  "id": "R2-movt2",
-  "title": "第二號鋼琴協奏曲第二樂章"
+  "id": "R2-2-ending",
+  "title": "第二號鋼琴協奏曲第二樂章・Ending"
 }

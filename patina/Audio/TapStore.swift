@@ -15,7 +15,15 @@ nonisolated struct TapStore {
     /// 片段代號 → 標好的曲目。
     func load() -> [String: Piece] {
         guard let data = try? Data(contentsOf: file),
-              let pieces = try? JSONDecoder().decode([Piece].self, from: data) else { return [:] }
+              var pieces = try? JSONDecoder().decode([Piece].self, from: data) else { return [:] }
+        // 片段改名前標的：換成新代號和新檔名，拍點時間不變。
+        for i in pieces.indices {
+            let id = Repertoire.currentID(pieces[i].id)
+            if id != pieces[i].id {
+                pieces[i].id = id
+                pieces[i].audioFile = "\(id).m4a"
+            }
+        }
         return Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     }
 
