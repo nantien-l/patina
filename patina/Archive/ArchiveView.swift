@@ -1,11 +1,10 @@
 import SwiftUI
 import SwiftData
 
-/// 檔案館：所有演出過的紀錄，依作品分組，每首曲子標出個人最佳。
+/// 檔案館（第三個分頁）：所有演出過的紀錄，依作品分組，每首曲子標出個人最佳。
 struct ArchiveView: View {
     @Query(sort: \PerformanceEntry.date, order: .reverse) private var entries: [PerformanceEntry]
     @Environment(\.modelContext) private var context
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -31,11 +30,7 @@ struct ArchiveView: View {
             .navigationDestination(for: PerformanceEntry.self) { entry in
                 PerformanceDetailView(entry: entry)
             }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .hiddenNavigationBar()
         }
         .preferredColorScheme(.dark)
     }

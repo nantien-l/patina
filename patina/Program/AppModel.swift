@@ -11,6 +11,7 @@ nonisolated enum Route: Hashable, Sendable {
 nonisolated enum AppTab: Hashable, Sendable {
     case conduct
     case downbeat
+    case archive
 }
 
 /// 整個 App 共用的狀態：播放器、讀進來的曲目、導覽路徑和演出設定。

@@ -26,6 +26,10 @@ private struct RecordsPerformance: ViewModifier {
     @State private var encoreTask: Task<Void, Never>?
     /// 曲終後再錄幾秒（Bravo 動畫）才停。
     private let encoreSeconds = 3.5
+    /// 這段錄影已經起奏（有真的在演）；中途離開時也要把影片留下來。
+    @State private var performanceBegan = false
+    /// 曲終畫面上方顯示影片存到哪了。
+    @State private var videoStatus: VideoStatus?
 
     func body(content: Content) -> some View {
         content
@@ -44,7 +48,7 @@ private struct RecordsPerformance: ViewModifier {
                         NewRecordBadge()
                     } else if conductor.finale != nil, recorder.lastFinished != nil {
                         if savedEntry != nil {
-                            SavedBadge()
+                            SavedBadge(status: videoStatus) { openArchive() }
                         } else {
                             Button { save() } label: {
                                 Label("Keep in Archive", systemImage: "tray.and.arrow.down")
@@ -68,6 +72,7 @@ private struct RecordsPerformance: ViewModifier {
             }
             .animation(.spring(duration: 0.6), value: newRecord)
             .animation(.easeInOut(duration: 0.3), value: savedEntry == nil)
+            .animation(.easeInOut(duration: 0.3), value: videoStatus)
             .animation(.easeInOut(duration: 0.3), value: conductor.finale == nil)
             .onAppear {
                 recorder.onFinish = { _ in
@@ -86,11 +91,15 @@ private struct RecordsPerformance: ViewModifier {
             .onDisappear {
                 encoreTask?.cancel()
                 recorder.detach()
-                if savedEntry != nil, video.isRecording {
-                    Task { await finishVideo() }
+                // 曲終存好了，或已經起奏、演到一半離開：影片都留下來（存進照片）。
+                if savedEntry != nil || performanceBegan, let job = videoJob() {
+                    Task { await job.run() }
                 } else {
                     video.cancel()
                 }
+            }
+            .onChange(of: recorder.current != nil) { _, began in
+                if began { performanceBegan = true }
             }
             .onChange(of: armed) { _, on in
                 if on, conductor.finale == nil {
@@ -104,12 +113,16 @@ private struct RecordsPerformance: ViewModifier {
                 encoreTask?.cancel()
                 // 重來：上一段錄影還在錄 Bravo 就先收好，再開始錄新的一段。
                 newRecord = false
-                let wasSaved = savedEntry != nil
-                Task {
-                    if wasSaved { await finishVideo() } else { video.cancel() }
-                    savedEntry = nil
-                    if armed { video.start() }
+                performanceBegan = false
+                videoStatus = nil
+                if savedEntry != nil, let job = videoJob() {
+                    Task { await job.run() }
+                } else {
+                    video.cancel()
                 }
+                savedEntry = nil
+                // start 會先等上一段的 ReplayKit 停好才開始。
+                if armed { video.start() }
             }
     }
 
@@ -120,14 +133,58 @@ private struct RecordsPerformance: ViewModifier {
         newRecord = result.isNewBest
     }
 
-    /// 停止錄影，把影片接到存好的那一筆。
+    /// 停止錄影，把影片接到存好的那一筆，再存一份到「照片」。
     private func finishVideo() async {
-        guard video.isRecording else { return }
-        let entry = savedEntry
-        let name = await video.finish(entryHost: recorder.origin)
-        guard let entry, let name else { return }
-        entry.videoFileName = name
-        try? context.save()
+        guard let job = videoJob() else { return }
+        videoStatus = .saving
+        videoStatus = await job.run()
+    }
+
+    /// 把正在錄的這段交出來，收尾要用的東西也先抓好：
+    /// 離開指揮台後這個畫面已經不在，不能再讀 @StateObject。沒在錄是 nil。
+    private func videoJob() -> VideoJob? {
+        guard let take = video.takeOver() else { return nil }
+        return VideoJob(take: take, entry: savedEntry, context: context, entryHost: recorder.origin)
+    }
+
+    private func openArchive() {
+        app.path.removeAll()
+        app.selectedTab = .archive
+    }
+}
+
+enum VideoStatus: Equatable {
+    case saving
+    case saved
+    /// 影片存進檔案館了，但沒進照片（沒權限之類）。
+    case notInPhotos(String)
+    case failed(String)
+}
+
+/// 停止一段錄影並存好：接到檔案館那一筆，再複製一份到照片。
+private struct VideoJob {
+    let take: PerformanceVideoRecorder.Take
+    let entry: PerformanceEntry?
+    let context: ModelContext
+    let entryHost: Double
+
+    @discardableResult
+    func run() async -> VideoStatus {
+        let name: String
+        switch await PerformanceVideoRecorder.save(take, entryHost: entryHost) {
+        case .success(let saved): name = saved
+        case .failure(let reason): return .failed(reason.message)
+        }
+        if let entry {
+            entry.videoFileName = name
+            try? context.save()
+        }
+        if let problem = await PerformanceVideoStore.saveToPhotos(PerformanceVideoStore.url(for: name)) {
+            // 沒有檔案館那一筆（演到一半離開）又進不了照片，就沒地方看了，不要留檔。
+            if entry == nil { PerformanceVideoStore.delete(name) }
+            return .notInPhotos(problem)
+        }
+        return .saved
     }
 }
 
@@ -169,14 +226,55 @@ private struct RecordToggle: View {
     }
 }
 
+/// 曲終後：已存進檔案館；有錄影時也說影片存到哪了。點一下去檔案館。
 private struct SavedBadge: View {
+    let status: VideoStatus?
+    let open: () -> Void
+
     var body: some View {
-        Label("Kept in Archive", systemImage: "checkmark")
-            .font(.callout)
-            .foregroundStyle(Palette.horsehair)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 40)
-            .glassSurface(Capsule())
+        VStack(spacing: 6) {
+            Button(action: open) {
+                HStack(spacing: 8) {
+                    if status == .saving {
+                        ProgressView().controlSize(.small).tint(Palette.horsehair)
+                    } else {
+                        Image(systemName: "checkmark")
+                    }
+                    Text(title)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                }
+                .font(.callout)
+                .foregroundStyle(Palette.horsehair)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 40)
+                .glassSurface(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the Archive")
+            if let note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(Palette.oldIvory)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+            }
+        }
+    }
+
+    private var title: String {
+        switch status {
+        case .saving: "Saving video…"
+        case .saved: "Video saved to Photos and Archive"
+        case .notInPhotos: "Video kept in Archive"
+        case .failed, nil: "Kept in Archive"
+        }
+    }
+
+    private var note: String? {
+        switch status {
+        case .notInPhotos(let reason), .failed(let reason): reason
+        default: nil
+        }
     }
 }
 

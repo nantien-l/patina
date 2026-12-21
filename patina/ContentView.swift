@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// 兩個分頁：指揮（選曲 → 場地 → 指揮台 → 收拍或曲終）和「抓第一拍」小遊戲。
+/// 三個分頁：指揮（選曲 → 場地 → 指揮台 → 收拍或曲終）、「抓第一拍」小遊戲，和檔案館（過去的演出與錄影）。
 /// 開發工具（測試台、拍點標記、揮拍測試）收在首頁設定的「開發者」區。
 struct ContentView: View {
     @StateObject private var app = AppModel()
@@ -43,6 +43,9 @@ struct ContentView: View {
             DownbeatTab()
                 .tabItem { Label("Downbeat", systemImage: "metronome") }
                 .tag(AppTab.downbeat)
+            ArchiveView()
+                .tabItem { Label("Archive", systemImage: "film.stack") }
+                .tag(AppTab.archive)
         }
         // 兩個分頁共用一台播放器：換分頁就停掉正在播的，不會兩邊搶。
         // 指揮台、場地和遊戲畫面都藏起分頁列，所以只會從首頁或選曲換分頁。

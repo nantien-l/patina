@@ -1,9 +1,13 @@
 import Foundation
 import AVFoundation
 import Combine
+import OSLog
+import Photos
 #if os(iOS)
 import ReplayKit
 #endif
+
+nonisolated let videoLog = Logger(subsystem: "patina", category: "performance-video")
 
 /// 演出影片存在哪裡：Application Support/Performances/<名稱>.mp4。
 nonisolated enum PerformanceVideoStore {
@@ -28,6 +32,23 @@ nonisolated enum PerformanceVideoStore {
 
     /// 現在的真實時間（秒），和 `AudioManager.now()` 同一個時鐘，但不用在主執行緒。
     static func hostNow() -> Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
+
+    /// 把影片複製一份到「照片」。成功回傳 nil，失敗回傳給人看的原因。
+    static func saveToPhotos(_ url: URL) async -> String? {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            return "Patina isn't allowed to add to Photos. You can turn it on in Settings."
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                _ = PHAssetCreationRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            }
+            return nil
+        } catch {
+            videoLog.error("Photos save failed: \(error.localizedDescription, privacy: .public)")
+            return "Couldn't save to Photos: \(error.localizedDescription)"
+        }
+    }
 }
 
 /// 指揮台的錄影：用 ReplayKit 錄下 App 的畫面和聲音（不錄麥克風），寫成 mp4。
@@ -41,6 +62,10 @@ final class PerformanceVideoRecorder: ObservableObject {
     private(set) var fileName: String?
     private var writer: VideoFileWriter?
 
+    /// ReplayKit 全 App 只有一個；上一段還在停（離開指揮台、重來）時馬上再開會失敗，
+    /// 所以每次停都記在這裡，開始前先等它停好。
+    private static var pendingStop: Task<Void, Never>?
+
     /// 開始錄影。系統第一次會問「允許錄製螢幕嗎」。
     func start() {
         #if os(iOS)
@@ -48,6 +73,7 @@ final class PerformanceVideoRecorder: ObservableObject {
         let recorder = RPScreenRecorder.shared()
         guard recorder.isAvailable else {
             lastError = "Screen recording isn't available right now."
+            videoLog.error("RPScreenRecorder not available")
             return
         }
         let name = "\(UUID().uuidString).mp4"
@@ -60,11 +86,19 @@ final class PerformanceVideoRecorder: ObservableObject {
         let failed: @Sendable (String) -> Void = { [weak self] message in
             Task { @MainActor [weak self] in self?.captureFailed(message, writer: writer) }
         }
-        recorder.startCapture(handler: Self.handler(for: writer), completionHandler: Self.completion(failed))
+        let previousStop = Self.pendingStop
+        Task {
+            await previousStop?.value
+            // 等的時候被取消或換了一段，就不要開。
+            guard self.writer === writer else { return }
+            videoLog.info("startCapture \(name, privacy: .public)")
+            recorder.startCapture(handler: Self.handler(for: writer), completionHandler: Self.completion(failed))
+        }
         #endif
     }
 
     private func captureFailed(_ message: String, writer: VideoFileWriter) {
+        videoLog.error("capture failed: \(message, privacy: .public)")
         guard self.writer === writer else { return }
         lastError = message
         isRecording = false
@@ -72,48 +106,87 @@ final class PerformanceVideoRecorder: ObservableObject {
         fileName = nil
     }
 
-    /// 停止並存檔。entryHost 是起奏的真實時間：會從它前 3 秒開始剪。
-    /// 完成時回傳檔名；失敗是 nil。
-    func finish(entryHost: Double?) async -> String? {
-        #if os(iOS)
+    /// 一段錄好的影片，交給 `save` 收尾。
+    struct Take {
+        fileprivate let writer: VideoFileWriter
+        fileprivate let name: String
+    }
+
+    /// 停止錄影（同步地把這段交出來，之後可以馬上開始下一段）。沒在錄是 nil。
+    func takeOver() -> Take? {
         guard isRecording, let writer, let name = fileName else { return nil }
         isRecording = false
         self.writer = nil
         fileName = nil
-        await Self.stopCapture()
-        guard let raw = await writer.finish() else { return nil }
-        let final = PerformanceVideoStore.url(for: name)
-        let leadIn = entryHost.map { max(0, $0 - writer.firstFrameHost - 3) } ?? 0
-        if leadIn > 1, await Self.trim(raw, from: leadIn, to: final) {
+        return Take(writer: writer, name: name)
+    }
+
+    /// 停止並存檔。entryHost 是起奏的真實時間：會從它前 3 秒開始剪。
+    /// 完成時回傳檔名；失敗回傳給人看的原因。
+    static func save(_ take: Take, entryHost: Double?) async -> Result<String, VideoFileWriter.Failure> {
+        #if os(iOS)
+        await stop()
+        let raw: URL
+        switch await take.writer.finish() {
+        case .success(let url): raw = url
+        case .failure(let reason):
+            videoLog.error("writer failed: \(reason.message, privacy: .public)")
+            return .failure(reason)
+        }
+        let final = PerformanceVideoStore.url(for: take.name)
+        let leadIn = entryHost.map { max(0, $0 - take.writer.firstFrameHost - 3) } ?? 0
+        if leadIn > 1, await trim(raw, from: leadIn, to: final) {
             try? FileManager.default.removeItem(at: raw)
         } else {
+            try? FileManager.default.removeItem(at: final)
             try? FileManager.default.moveItem(at: raw, to: final)
         }
-        return FileManager.default.fileExists(atPath: final.path) ? name : nil
+        guard FileManager.default.fileExists(atPath: final.path) else {
+            return .failure(.init(message: "The video couldn't be written."))
+        }
+        videoLog.info("saved \(take.name, privacy: .public)")
+        return .success(take.name)
         #else
-        return nil
+        return .failure(.init(message: "Recording isn't supported here."))
         #endif
     }
 
-    /// 不要這段錄影了（離開指揮台、重來、REC 關掉）。
+    /// 不要這段錄影了（重來前沒存、REC 關掉）。
     func cancel() {
         #if os(iOS)
         guard isRecording, let writer else { return }
         isRecording = false
         self.writer = nil
         fileName = nil
+        let stopping = Self.stopTask()
         Task {
-            await Self.stopCapture()
-            if let raw = await writer.finish() { try? FileManager.default.removeItem(at: raw) }
+            await stopping.value
+            if case .success(let raw) = await writer.finish() { try? FileManager.default.removeItem(at: raw) }
         }
         #endif
     }
+
+    #if os(iOS)
+    /// 停止 ReplayKit，並把這次停記成 `pendingStop`，下一段開始前會等它。
+    private static func stopTask() -> Task<Void, Never> {
+        let previous = pendingStop
+        let task = Task {
+            await previous?.value
+            await stopCapture()
+        }
+        pendingStop = task
+        return task
+    }
+
+    private static func stop() async { await stopTask().value }
+    #endif
 
     #if os(iOS)
     /// ReplayKit 在背景執行緒呼叫；這個閉包刻意不屬於主執行緒。
     nonisolated private static func handler(for writer: VideoFileWriter)
         -> (CMSampleBuffer, RPSampleBufferType, Error?) -> Void {
         { buffer, type, error in
+            writer.noteCallback(type.rawValue, error: error)
             guard error == nil else { return }
             switch type {
             case .video: writer.append(video: buffer)
@@ -164,6 +237,7 @@ nonisolated final class VideoFileWriter: @unchecked Sendable {
     private var videoInput: AVAssetWriterInput?
     private var audioInput: AVAssetWriterInput?
     private var isFinished = false
+    private var videoFrames = 0
     /// 第一格畫面進來的真實時間（剪片頭用）。
     private(set) var firstFrameHost: Double = 0
 
@@ -172,13 +246,24 @@ nonisolated final class VideoFileWriter: @unchecked Sendable {
         try? FileManager.default.removeItem(at: url)
     }
 
+    private var callbacks: [Int: Int] = [:]
+    /// 記下 ReplayKit 每種資料第一次進來（除錯用）。
+    func noteCallback(_ kind: Int, error: Error?) {
+        queue.sync {
+            callbacks[kind, default: 0] += 1
+            if callbacks[kind] == 1 || error != nil {
+                videoLog.info("ReplayKit buffer type \(kind) #\(self.callbacks[kind] ?? 0) error: \(error?.localizedDescription ?? "none", privacy: .public)")
+            }
+        }
+    }
+
     func append(video buffer: CMSampleBuffer) {
         queue.sync {
             guard !isFinished, CMSampleBufferDataIsReady(buffer) else { return }
             if writer == nil { setUp(firstFrame: buffer) }
             guard let writer, writer.status == .writing,
                   let input = videoInput, input.isReadyForMoreMediaData else { return }
-            input.append(buffer)
+            if input.append(buffer) { videoFrames += 1 }
         }
     }
 
@@ -192,22 +277,38 @@ nonisolated final class VideoFileWriter: @unchecked Sendable {
         }
     }
 
-    /// 收尾；成功回傳檔案位置。
-    func finish() async -> URL? {
-        let writer: AVAssetWriter? = queue.sync {
+    struct Failure: Error {
+        let message: String
+    }
+
+    /// 收尾；成功回傳檔案位置，失敗說明原因。
+    func finish() async -> Result<URL, Failure> {
+        let (writer, frames): (AVAssetWriter?, Int) = queue.sync {
             isFinished = true
             videoInput?.markAsFinished()
             audioInput?.markAsFinished()
-            return self.writer
+            return (self.writer, videoFrames)
         }
-        guard let writer, writer.status == .writing else { return nil }
+        guard let writer else {
+            return .failure(Failure(message: "No picture came through from screen recording."))
+        }
+        guard writer.status == .writing else {
+            return .failure(Failure(message: "The video stopped writing: \(writer.error?.localizedDescription ?? "unknown error")"))
+        }
         await writer.finishWriting()
-        return writer.status == .completed ? url : nil
+        guard writer.status == .completed else {
+            return .failure(Failure(message: "The video couldn't be finished: \(writer.error?.localizedDescription ?? "unknown error")"))
+        }
+        videoLog.info("writer finished, \(frames) frames")
+        return .success(url)
     }
 
     private func setUp(firstFrame buffer: CMSampleBuffer) {
         guard let format = CMSampleBufferGetFormatDescription(buffer),
-              let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return }
+              let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else {
+            videoLog.error("couldn't create AVAssetWriter")
+            return
+        }
         let size = CMVideoFormatDescriptionGetDimensions(format)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -225,10 +326,16 @@ nonisolated final class VideoFileWriter: @unchecked Sendable {
             AVEncoderBitRateKey: 160_000,
         ])
         audio.expectsMediaDataInRealTime = true
-        guard writer.canAdd(video), writer.canAdd(audio) else { return }
+        guard writer.canAdd(video), writer.canAdd(audio) else {
+            videoLog.error("writer can't add inputs for \(size.width)x\(size.height)")
+            return
+        }
         writer.add(video)
         writer.add(audio)
-        guard writer.startWriting() else { return }
+        guard writer.startWriting() else {
+            videoLog.error("startWriting failed: \(writer.error?.localizedDescription ?? "", privacy: .public)")
+            return
+        }
         writer.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(buffer))
         self.writer = writer
         videoInput = video
