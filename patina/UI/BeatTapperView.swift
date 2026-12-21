@@ -170,8 +170,9 @@ struct BeatTapperView: View {
         // 標過的接著用；沒標過的從空白開始，不拿初稿冒充你標的。
         taps = saved[piece.id]?.beatMap.beats ?? []
         shiftMs = 0
-        beatsPerBar = piece.isPlaceholder ? 1 : map.beatsPerBar
-        firstDownbeat = piece.isPlaceholder ? 0 : map.firstDownbeat
+        // 沒標過的一律是「每小節第一拍點一下」；初稿就算是每一拍一點（布四、仲夏夜之夢、1812），也不照它。
+        beatsPerBar = saved[piece.id].map { _ in map.beatsPerBar } ?? 1
+        firstDownbeat = saved[piece.id].map { _ in map.firstDownbeat } ?? 0
         padFocused = true
     }
 
