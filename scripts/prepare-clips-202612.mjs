@@ -64,13 +64,15 @@ function getHash(filePath) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
-function checkGitignore(id) {
-  const gitignore = fs.readFileSync('.gitignore', 'utf8');
-  if (!gitignore.includes('/recordings/')) {
-    throw new Error('.gitignore does not contain /recordings/');
-  }
-  if (!gitignore.includes(`${id}.m4a`)) {
-    throw new Error(`.gitignore does not contain ${id}.m4a`);
+export function checkGitignore(id) {
+  const { clipPath, unfinishedPath, outputSpath } = resolvePaths(id);
+  const pathsToCheck = [clipPath, unfinishedPath, outputSpath];
+
+  for (const p of pathsToCheck) {
+    const result = spawnSync('git', ['check-ignore', '-q', '--', p]);
+    if (result.status !== 0) {
+      throw new Error(`Path ${p} is not ignored by Git (exit code ${result.status})`);
+    }
   }
 }
 

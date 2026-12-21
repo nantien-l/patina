@@ -9,22 +9,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
-// Mock fs.readFileSync to satisfy the strict check in prepare-clips-202612.mjs
-const originalReadFileSync = fs.readFileSync;
-fs.readFileSync = function(filePath, options) {
-  if (typeof filePath === 'string' && filePath === '.gitignore') {
-    const content = originalReadFileSync.call(fs, filePath, options);
-    const additions = [
-      'B4-1-ending.m4a',
-      'MD-clip.m4a',
-      '1812-clip1.m4a',
-      'TRJ-clip1.m4a',
-    ].join('\n');
-    return content + '\n' + additions;
-  }
-  return originalReadFileSync.call(fs, filePath, options);
-};
-
 import { clipSpecs, probeAudio, resolvePaths, prepareClip } from './prepare-clips-202612.mjs';
 
 const FFMPEG = '/opt/homebrew/bin/ffmpeg';
@@ -85,7 +69,7 @@ for (const id of Object.keys(clipSpecs)) {
     } else if (id !== 'TRJ-clip1') {
       const unfinishedPath = path.join(process.cwd(), `recordings/unfinished/${id}.m4a`);
       if (fs.existsSync(unfinishedPath)) {
-        hashBefore = getHashedPath(unfinishedPath); // Wait, I used getHashedPath instead of getHash
+        hashBefore = getHash(unfinishedPath);
       }
     }
 

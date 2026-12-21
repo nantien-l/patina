@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { clipSpecs, resolvePaths } from './prepare-clips-202612.mjs';
+import { clipSpecs, resolvePaths, checkGitignore } from './prepare-clips-202612.mjs';
 
 test('clipSpecs validation', () => {
   const expectedIds = ['B4-1-ending', 'MD-clip', '1812-clip1', 'TRJ-clip1'];
@@ -48,4 +48,11 @@ test('unknown ID rejection', () => {
   const unknownId = 'Unknown-Clip';
   const spec = clipSpecs[unknownId];
   assert.strictEqual(spec, undefined, 'Unknown ID should not have a spec');
+});
+
+test('gitignore verification', () => {
+  const expectedIds = ['B4-1-ending', 'MD-clip', '1812-clip1', 'TRJ-clip1'];
+  for (const id of expectedIds) {
+    assert.doesNotThrow(() => checkGitignore(id), `Clip ${id} paths should be ignored by Git`);
+  }
 });
