@@ -344,7 +344,8 @@ final class AudioManager: ObservableObject {
     func play(fromSourceTime time: Double, soundingAt target: Double? = nil, preRoll: Double = 0) {
         guard let file else { return }
         stopNodes()
-        if !engine.isRunning { startEngine() }
+        // 引擎沒在跑時對 player 下 play 會丟 NSException 直接閃退（電話、Siri、換耳機後常見）。
+        guard ensureEngineRunning() else { return }
 
         let rate = Double(playbackRate)
         let earliest = Self.now() + 0.03 // 排程至少要留一點點準備時間
@@ -462,7 +463,7 @@ final class AudioManager: ObservableObject {
     /// 馬上發出一聲「嗒」（揮拍測試時確認有偵測到）。
     func playTick() {
         guard let sound = clickSounds?.downbeat else { return }
-        if !engine.isRunning { startEngine() }
+        guard ensureEngineRunning() else { return }
         tickPlayer.scheduleBuffer(sound, at: nil, options: .interrupts, completionHandler: nil)
         if !tickPlayer.isPlaying { tickPlayer.play() }
     }
@@ -497,8 +498,40 @@ final class AudioManager: ObservableObject {
 
     // MARK: - 音訊引擎
 
+    /// 音訊輸出暫時無效（音訊工作階段被中斷或停用）時，先不接線，等下次播放再接。
+    private var pendingGraph: (sampleRate: Double, fileFormat: AVAudioFormat?)?
+
+    /// 輸出端有沒有合法的格式。沒有時 connect 會丟 NSException 閃退。
+    private var outputIsValid: Bool {
+        let f = engine.outputNode.outputFormat(forBus: 0)
+        return f.sampleRate > 0 && f.channelCount > 0
+    }
+
+    /// 播放前確保引擎在跑；做不到就回 false，不要碰 player。
+    private func ensureEngineRunning() -> Bool {
+        if let pending = pendingGraph {
+            rebuildGraph(sampleRate: pending.sampleRate, fileFormat: pending.fileFormat)
+        }
+        if !engine.isRunning {
+            configureAudioSession()
+            startEngine()
+        }
+        if !engine.isRunning {
+            lastError = lastError ?? "音訊引擎沒有啟動，請再試一次"
+            return false
+        }
+        return true
+    }
+
     private func rebuildGraph(sampleRate: Double, fileFormat: AVAudioFormat?) {
         if engine.isRunning { engine.stop() }
+        if !outputIsValid { configureAudioSession() }
+        guard outputIsValid else {
+            pendingGraph = (sampleRate, fileFormat)
+            lastError = "音訊輸出暫時無法使用"
+            return
+        }
+        pendingGraph = nil
         guard let stereo = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
               let mono = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
         engine.connect(player, to: bus, fromBus: 0, toBus: 0, format: fileFormat ?? stereo)
