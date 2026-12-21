@@ -6,7 +6,8 @@ import Foundation
 /// - 只該揮在每小節的第 1 拍（拍點地圖記的下拍）。每個第 1 拍判成完美、不錯或漏掉。
 /// - 揮在第 2、3、4 拍，或離第 1 拍太遠，算「多揮」一下，但音樂不停、繼續判。
 /// - 正確率 = 揮中 ÷（該揮的第 1 拍 + 多揮的次數），亂揮一通會被扣分。
-/// - 片段開頭幾小節是暖身，揮中、揮錯、漏掉都不算。
+/// - 片段開頭兩小節是示範（一小節超過 4 秒的慢曲只示範一小節）：遊戲替你敲出第 1 拍，
+///   這時揮中、揮錯、漏掉都不算。
 ///
 /// 全部用「錄音時間」（音檔第幾秒）判斷，所以和播放速度、手機延遲無關；
 /// 換算成真實秒數時才除以播放速度。
@@ -39,7 +40,7 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
     let meter: Int
     /// 播放速度倍率；判定窗口用真實秒數算。
     let rate: Double
-    /// 前幾小節是暖身。
+    /// 前幾小節是示範（暖身），不算分。
     let warmupBars: Int
 
     /// 下一個還沒判定的小節（從 0 算）。
@@ -51,12 +52,15 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
     /// 算分的揮中，偏差（真實秒數）加總，算平均早晚用。
     private(set) var offsetSum = 0.0
 
-    /// 「完美」的範圍（真實秒數）。
-    static let perfectWindow = 0.08
-    /// 算揮中的範圍上限（真實秒數）。
-    static let maxHitWindow = 0.22
-    /// 拍子很快時，揮中範圍最多佔一拍的這麼多，不會碰到第 2 拍。
-    static let hitWindowShare = 0.45
+    /// 「完美」的範圍（真實秒數）：第 1 拍前後 0.1 秒內。
+    static let perfectWindow = 0.10
+    /// 算揮中的範圍上限（真實秒數）：第 1 拍前後 0.3 秒內都算。
+    static let maxHitWindow = 0.30
+    /// 拍子很快時，揮中範圍最多佔一拍的一半，不會和第 2 拍重疊。
+    static let hitWindowShare = 0.5
+    /// 示範幾小節；一小節超過 `longBarSeconds`（真實秒數）的慢曲只示範一小節。
+    static let demoBars = 2
+    static let longBarSeconds = 4.0
     /// 漏拍多等這麼久才判（真實秒數）：揮拍偵測要等動作的峰值過了才回報，
     /// 最多約晚 0.08 秒，太早判會把「偏晚但有揮中」當成漏拍。
     static let missGrace = 0.12
@@ -67,8 +71,9 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
         self.rate = max(rate, 0.1)
         let firstBarSeconds = map.time(atBeat: Double(map.firstDownbeat + max(map.beatsPerBar, 1)))
             - map.time(atBeat: Double(map.firstDownbeat))
-        // 慢的曲子一小節就夠暖身，快的給兩小節。
-        self.warmupBars = warmupBars ?? (firstBarSeconds / max(rate, 0.1) < 2 ? 2 : 1)
+        // 示範兩小節；一小節很長的慢曲（例如 Largo）一小節就夠。
+        self.warmupBars = warmupBars
+            ?? (firstBarSeconds / max(rate, 0.1) > Self.longBarSeconds ? 1 : Self.demoBars)
     }
 
     // MARK: - 成績
@@ -78,6 +83,11 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
 
     /// 算分的第 1 拍有幾個（不含暖身）。
     var scoredBars: Int { max(barCount - warmupBars, 0) }
+
+    /// 示範小節第 1 拍的錄音時間：遊戲在這些時間替玩家敲出第 1 拍。
+    var demoDownbeatTimes: [Double] {
+        (0..<min(warmupBars, barCount)).map(downbeatTime)
+    }
 
     /// 目前為止的正確率（0…1）；還沒有任何判定時是 nil。播完時就是最後成績。
     var accuracy: Double? {

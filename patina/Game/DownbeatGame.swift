@@ -15,7 +15,8 @@ final class DownbeatGame: ObservableObject {
 
     /// 畫在跑道上的一下揮拍。
     struct Mark: Identifiable, Equatable {
-        enum Kind { case perfect, good, stray, missed }
+        /// demo：示範小節裡遊戲替你敲的第 1 拍。
+        enum Kind { case perfect, good, stray, missed, demo }
         let id = UUID()
         /// 在這首片段的第幾小節（有小數）。
         let position: Double
@@ -35,6 +36,10 @@ final class DownbeatGame: ObservableObject {
     /// 這首之前的最佳正確率（0…1）。
     @Published private(set) var best: Double?
     @Published private(set) var isNewBest = false
+    /// 示範的第 1 拍敲了幾下（觸發手機輕震）。
+    @Published private(set) var demoBeatCount = 0
+    /// 最近一次示範第 1 拍被聽到的真實時間（判定圈亮一下金光用）。
+    private(set) var demoPulseHost: Double?
 
     /// 沒在播放時跑道停在哪裡。
     private var frozenPosition: Double
@@ -82,6 +87,7 @@ final class DownbeatGame: ObservableObject {
         feedback = nil
         marks = []
         isNewBest = false
+        demoPulseHost = nil
         best = DownbeatBest.accuracy(for: piece.id)
         if audio.piece?.id != piece.id || audio.isConcerto { audio.load(piece) }
         audio.playbackRate = 1
@@ -98,10 +104,34 @@ final class DownbeatGame: ObservableObject {
         // 從音檔開頭播，讓第一拍前的音樂先出來，聽得到速度。
         audio.play(fromSourceTime: 0)
         stage = .playing
+        let demo = round.demoDownbeatTimes
+        var nextTick = 0, nextDemo = 0
+        var saidYourTurn = demo.isEmpty
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(16))
             guard !Task.isCancelled, stage == .playing else { return }
             guard audio.isPlaying, let time = audibleSourceTime() else { break } // 音檔播完了
+
+            // 示範小節：替玩家敲出第 1 拍。提示音一送出就開始走喇叭延遲，
+            // 所以在「錄音被送出到第 1 拍」時就敲，和音樂一起被聽到。
+            let rendered = time + audio.outputLatency * Double(audio.playbackRate)
+            while nextTick < demo.count, rendered >= demo[nextTick] - 0.008 {
+                audio.playTick()
+                nextTick += 1
+            }
+            // 耳朵聽到第 1 拍的那一刻：判定圈亮一下、輕震、跑道留一個金圈。
+            while nextDemo < demo.count, time >= demo[nextDemo] {
+                demoPulseHost = AudioManager.now()
+                demoBeatCount += 1
+                marks.append(Mark(position: Double(nextDemo), kind: .demo))
+                say("Listen")
+                nextDemo += 1
+            }
+            if !saidYourTurn, nextDemo == demo.count,
+               round.barPosition(atSourceTime: time) >= Double(round.warmupBars) - 0.5 {
+                say("Your turn")
+                saidYourTurn = true
+            }
             for event in round.advance(toSourceTime: time) {
                 if case .missed(let bar) = event { handle(event, at: Double(bar - 1)) }
             }
@@ -153,6 +183,9 @@ final class DownbeatGame: ObservableObject {
     private func handle(_ event: DownbeatRound.Event, at position: Double) {
         switch event {
         case .ignored:
+            return
+        case .hit(_, _, _, true), .stray(_, true):
+            // 示範小節裡揮的不算，也不打斷「Listen」。
             return
         case .hit(_, _, let perfect, _):
             marks.append(Mark(position: position, kind: perfect ? .perfect : .good))

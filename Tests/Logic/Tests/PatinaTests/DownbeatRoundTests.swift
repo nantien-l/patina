@@ -5,8 +5,12 @@ import Testing
 /// 「抓第一拍」裁判：只該揮在第 1 拍，揮錯不停，播完算正確率。
 struct DownbeatRoundTests {
     /// 一小節 2 秒、4 拍（一拍 0.5 秒），地圖只記下拍，第一個下拍在第 1 秒。共 10 小節，最後一個下拍在第 19 秒。
-    /// 揮中範圍 = min(0.22, 0.5 × 45%) = 0.22 秒；漏拍要等 0.22 + 0.12 = 0.34 秒。
+    /// 揮中範圍 = min(0.30, 0.5 × 50%) = 0.25 秒；漏拍要等 0.25 + 0.12 = 0.37 秒。
     static let map = BeatMap(beats: (0..<10).map { 1 + Double($0) * 2 }, beatsPerBar: 1)
+    /// 慢曲：一小節 4 秒、4 拍（一拍 1 秒），揮中範圍到上限 0.30 秒。共 6 小節。
+    static let slowMap = BeatMap(beats: (0..<6).map { 1 + Double($0) * 4 }, beatsPerBar: 1)
+    /// 很慢：一小節 5 秒，只示範一小節。
+    static let largoMap = BeatMap(beats: (0..<6).map { 1 + Double($0) * 5 }, beatsPerBar: 1)
 
     @Test func swingOnDownbeatScores() {
         var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
@@ -18,7 +22,7 @@ struct DownbeatRoundTests {
         } else {
             Issue.record("should hit bar 1")
         }
-        if case .hit(let bar, _, let perfect, _) = round.swing(atSourceTime: 2.9) {
+        if case .hit(let bar, _, let perfect, _) = round.swing(atSourceTime: 2.85) {
             #expect(bar == 2)
             #expect(!perfect)
         } else {
@@ -30,21 +34,26 @@ struct DownbeatRoundTests {
     }
 
     @Test func windowIsLenient() {
-        // 偏 0.2 秒還算揮中（以前是 0.16 秒）；偏 0.07 秒算完美。
+        // 一拍 0.5 秒：偏 0.24 秒還算揮中（窗口是半拍 0.25 秒）；偏 0.09 秒算完美。
         var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
-        if case .hit(_, let offset, let perfect, _) = round.swing(atSourceTime: 1.2) {
-            #expect(abs(offset - 0.2) < 1e-9)
+        if case .hit(_, let offset, let perfect, _) = round.swing(atSourceTime: 1.24) {
+            #expect(abs(offset - 0.24) < 1e-9)
             #expect(!perfect)
         } else {
-            Issue.record("0.2 s late should still hit")
+            Issue.record("0.24 s late should still hit")
         }
-        if case .hit(_, _, let perfect, _) = round.swing(atSourceTime: 2.93) {
+        if case .hit(_, _, let perfect, _) = round.swing(atSourceTime: 2.91) {
             #expect(perfect)
         } else {
-            Issue.record("0.07 s early should be perfect")
+            Issue.record("0.09 s early should be perfect")
         }
-        #expect(DownbeatRound.maxHitWindow == 0.22)
-        #expect(DownbeatRound.perfectWindow == 0.08)
+        // 慢曲：偏 0.29 秒還算揮中（上限 0.30 秒）。
+        var slow = DownbeatRound(map: Self.slowMap, meter: 4, warmupBars: 0)
+        if case .hit = slow.swing(atSourceTime: 1.29) {} else { Issue.record("0.29 s late should hit a slow bar") }
+        #expect(DownbeatRound.maxHitWindow == 0.30)
+        #expect(DownbeatRound.hitWindowShare == 0.5)
+        #expect(DownbeatRound.perfectWindow == 0.10)
+        #expect(DownbeatRound.missGrace == 0.12)
     }
 
     @Test func strayDoesNotEndTheRound() {
@@ -62,14 +71,15 @@ struct DownbeatRoundTests {
     }
 
     @Test func slightlyOutsideWindowIsEarlyOrLateStray() {
-        var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
-        if case .stray(.late(let bar, let seconds), _) = round.swing(atSourceTime: 1.24) {
+        // 慢曲（一拍 1 秒）：偏 0.35 秒超過 0.30 秒的窗口，但還離第 1 拍最近。
+        var round = DownbeatRound(map: Self.slowMap, meter: 4, warmupBars: 0)
+        if case .stray(.late(let bar, let seconds), _) = round.swing(atSourceTime: 1.35) {
             #expect(bar == 1)
-            #expect(abs(seconds - 0.24) < 1e-9)
+            #expect(abs(seconds - 0.35) < 1e-9)
         } else {
             Issue.record("should be late")
         }
-        if case .stray(.early(let bar, _), _) = round.swing(atSourceTime: 2.76) {
+        if case .stray(.early(let bar, _), _) = round.swing(atSourceTime: 4.65) {
             #expect(bar == 2)
         } else {
             Issue.record("should be early")
@@ -80,7 +90,8 @@ struct DownbeatRoundTests {
     @Test func missedDownbeatsAreCounted() {
         var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
         #expect(round.advance(toSourceTime: 1.3).isEmpty)
-        #expect(round.advance(toSourceTime: 1.36) == [.missed(bar: 1)])
+        #expect(round.advance(toSourceTime: 1.36).isEmpty)
+        #expect(round.advance(toSourceTime: 1.38) == [.missed(bar: 1)])
         // 一次跳過好幾小節，每個都記
         #expect(round.advance(toSourceTime: 5.4) == [.missed(bar: 2), .missed(bar: 3)])
         #expect(round.missed == 3)
@@ -150,16 +161,29 @@ struct DownbeatRoundTests {
     }
 
     @Test func fasterPlaybackUsesRealSeconds() {
-        // 1.5 倍速：一拍剩 0.333 秒，窗口 = min(0.22, 0.15) = 0.15 秒（真實）。
-        // 錄音偏 0.21 秒 = 真實 0.14 秒，揮中；錄音偏 0.24 秒 = 真實 0.16 秒，太晚。
-        var round = DownbeatRound(map: Self.map, meter: 4, rate: 1.5, warmupBars: 0)
-        if case .hit(_, let offset, _, _) = round.swing(atSourceTime: 1.21) {
-            #expect(abs(offset - 0.14) < 1e-9)
+        // 慢曲一拍 1 秒。原速時錄音偏 0.35 秒 = 真實 0.35 秒，超過 0.30 秒，太晚；
+        // 2 倍速時同樣偏 0.35 秒的錄音只差真實 0.175 秒，窗口 = min(0.30, 0.25) = 0.25 秒，揮中。
+        var normal = DownbeatRound(map: Self.slowMap, meter: 4, warmupBars: 0)
+        if case .stray(.late, _) = normal.swing(atSourceTime: 1.35) {} else { Issue.record("should be late") }
+        var fast = DownbeatRound(map: Self.slowMap, meter: 4, rate: 2, warmupBars: 0)
+        if case .hit(_, let offset, _, _) = fast.swing(atSourceTime: 1.35) {
+            #expect(abs(offset - 0.175) < 1e-9)
         } else {
-            Issue.record("should hit")
+            Issue.record("should hit at double speed")
         }
-        var late = DownbeatRound(map: Self.map, meter: 4, rate: 1.5, warmupBars: 0)
-        if case .stray(.late, _) = late.swing(atSourceTime: 1.24) {} else { Issue.record("should be late") }
+    }
+
+    @Test func demoIsTwoBarsOrOneForLongBars() {
+        let round = DownbeatRound(map: Self.map, meter: 4)
+        #expect(round.warmupBars == 2)
+        #expect(round.demoDownbeatTimes == [1, 3])
+        #expect(round.scoredBars == 8)
+        // 一小節 4 秒還算兩小節示範
+        #expect(DownbeatRound(map: Self.slowMap, meter: 4).warmupBars == 2)
+        // 一小節超過 4 秒（Largo）只示範一小節
+        let largo = DownbeatRound(map: Self.largoMap, meter: 4)
+        #expect(largo.warmupBars == 1)
+        #expect(largo.demoDownbeatTimes == [1])
     }
 
     @Test func pickupAndTailAreIgnored() {

@@ -190,6 +190,7 @@ struct DownbeatGameView: View {
         .toolbar(.hidden, for: .tabBar)
         #endif
         .sensoryFeedback(.impact(weight: .light), trigger: game.detector.beatCount)
+        .sensoryFeedback(.impact(weight: .light), trigger: game.demoBeatCount)
         .focusable()
         .focused($focused)
         .onKeyPress(.space, phases: .down) { _ in
@@ -222,6 +223,7 @@ struct DownbeatGameView: View {
     private var feedbackColor: Color {
         guard let text = game.feedback else { return Palette.horsehair }
         if text.contains("Perfect") || text.contains("Good") { return Palette.goldLight }
+        if text == "Listen" || text == "Your turn" { return Palette.gold }
         return Palette.oldIvory
     }
 
@@ -336,6 +338,18 @@ private struct DownbeatLane: View {
         context.stroke(Path(ellipseIn: CGRect(x: hitX - 18, y: midY - 18, width: 36, height: 36)),
                        with: .color(Palette.nickel.opacity(0.45)), lineWidth: 1.5)
 
+        // 示範的第 1 拍：判定圈亮一下金光再淡掉。
+        if let pulse = game.demoPulseHost {
+            let glow = max(0, 1 - (AudioManager.now() - pulse) / 0.45)
+            if glow > 0 {
+                let r = 18 + (1 - glow) * 16
+                context.stroke(Path(ellipseIn: CGRect(x: hitX - r, y: midY - r, width: r * 2, height: r * 2)),
+                               with: .color(Palette.goldLight.opacity(glow)), lineWidth: 2.5)
+                context.fill(Path(ellipseIn: CGRect(x: hitX - 18, y: midY - 18, width: 36, height: 36)),
+                             with: .color(Palette.gold.opacity(glow * 0.25)))
+            }
+        }
+
         // 你揮的每一下（漏掉的第 1 拍畫成空心圈）
         for mark in game.marks {
             let px = x(mark.position)
@@ -357,6 +371,9 @@ private struct DownbeatLane: View {
                 cross.move(to: CGPoint(x: px - 7, y: midY - 7)); cross.addLine(to: CGPoint(x: px + 7, y: midY + 7))
                 cross.move(to: CGPoint(x: px + 7, y: midY - 7)); cross.addLine(to: CGPoint(x: px - 7, y: midY + 7))
                 context.stroke(cross, with: .color(Palette.varnishOrange), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            case .demo:
+                context.stroke(Path(ellipseIn: CGRect(x: px - 9, y: midY - 9, width: 18, height: 18)),
+                               with: .color(Palette.gold), lineWidth: 2)
             case .missed:
                 context.stroke(Path(ellipseIn: CGRect(x: px - 7, y: midY - 7, width: 14, height: 14)),
                                with: .color(Palette.oldIvory.opacity(0.55)), lineWidth: 1.5)
