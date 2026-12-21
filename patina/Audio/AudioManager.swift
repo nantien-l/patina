@@ -8,7 +8,8 @@ import Combine
 ///   樂團音檔 player ─┐
 ///                    ├─ bus（混音）─ timePitch（變速不變調）─ reverb（場地殘響）─ 喇叭
 ///   拍點提示音 click ─┘                                              ↑
-///   協奏曲的獨奏 solo ──────────（不變速）────────────────── stage ─┘
+///   協奏曲的獨奏 solo ──────────（不變速，−6 dB）──────────── stage ─┘
+///   （協奏曲時樂團在 timePitch 之後 +4 dB，stage 之後有限幅器）
 ///
 /// 提示音和音樂一起經過變速器，所以不管打快打慢，提示音都會剛好落在錄音的拍點上，
 /// 拿來檢查拍點地圖標得準不準。
@@ -28,6 +29,16 @@ final class AudioManager: ObservableObject {
     private let bus = AVAudioMixerNode()
     /// 樂團（變速後）和獨奏在這裡會合，再一起進殘響。
     private let stage = AVAudioMixerNode()
+    /// 協奏曲時把樂團推大一點：分出來的樂團軌常常被鋼琴蓋住，聽不出自己有沒有跟上。
+    private let orchestraGain = AVAudioUnitEQ(numberOfBands: 0)
+    /// 推大樂團後，最大聲的地方用限幅器接住，不會破音。
+    private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+        componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+        componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+
+    /// 協奏曲的音量比例（dB）：獨奏調小、樂團調大，指揮時聽得清楚樂團在哪裡。
+    static let concertoSoloGain: Float = -6
+    static let concertoOrchestraGain: Float = 4
     private let timePitch = AVAudioUnitTimePitch()
     /// 場地殘響（音樂廳、教堂）。
     private let reverb = AVAudioUnitReverb()
@@ -96,6 +107,8 @@ final class AudioManager: ObservableObject {
         engine.attach(clickPlayer)
         engine.attach(soloPlayer)
         engine.attach(stage)
+        engine.attach(orchestraGain)
+        engine.attach(limiter)
         engine.attach(tickPlayer)
         engine.attach(bus)
         engine.attach(timePitch)
@@ -124,12 +137,14 @@ final class AudioManager: ObservableObject {
             file = orchestra
             soloFile = solo
             isConcerto = true
+            applyConcertoBalance()
             sampleRate = orchestra.processingFormat.sampleRate
             rebuildGraph(sampleRate: sampleRate, fileFormat: orchestra.processingFormat)
             clickSounds = Self.makeClickSounds(sampleRate: sampleRate)
             lastError = nil
             return
         }
+        applyConcertoBalance()
         guard let url = newPiece.audioURL else {
             file = nil
             lastError = "找不到音檔 \(newPiece.audioFile)"
@@ -148,6 +163,12 @@ final class AudioManager: ObservableObject {
         }
     }
 
+    /// 協奏曲：獨奏小一點、樂團大一點；原本的混音則兩邊都不動。
+    private func applyConcertoBalance() {
+        soloPlayer.volume = isConcerto ? pow(10, Self.concertoSoloGain / 20) : 1
+        orchestraGain.globalGain = isConcerto ? Self.concertoOrchestraGain : 0
+    }
+
     /// 換掉目前曲目的拍點地圖（拍點標記工具試聽用），音檔不變。
     func replaceBeatMap(_ map: BeatMap) {
         stop()
@@ -163,7 +184,8 @@ final class AudioManager: ObservableObject {
 
     /// 聲音從「送出」到「真的從喇叭出來」要多久（秒，真實時間）。
     var outputLatency: Double {
-        engine.outputNode.presentationLatency + timePitch.auAudioUnit.latency + reverb.auAudioUnit.latency
+        engine.outputNode.presentationLatency + timePitch.auAudioUnit.latency + orchestraGain.auAudioUnit.latency
+            + limiter.auAudioUnit.latency + reverb.auAudioUnit.latency
             + latencyAdjustment
     }
 
@@ -350,7 +372,7 @@ final class AudioManager: ObservableObject {
         if let soloFile {
             // 獨奏從同一個位置開始，照原速播。樂團多經過變速器，晚一點才出聲，
             // 所以獨奏也晚這麼多送出，兩邊才會同時被聽到。
-            let soloAt = renderAt + timePitch.auAudioUnit.latency
+            let soloAt = renderAt + timePitch.auAudioUnit.latency + orchestraGain.auAudioUnit.latency
             if startFrame < soloFile.length {
                 soloPlayer.scheduleSegment(soloFile, startingFrame: startFrame,
                                            frameCount: AVAudioFrameCount(soloFile.length - startFrame),
@@ -473,9 +495,11 @@ final class AudioManager: ObservableObject {
         engine.connect(player, to: bus, fromBus: 0, toBus: 0, format: fileFormat ?? stereo)
         engine.connect(clickPlayer, to: bus, fromBus: 0, toBus: 1, format: mono)
         engine.connect(bus, to: timePitch, format: stereo)
-        engine.connect(timePitch, to: stage, fromBus: 0, toBus: 0, format: stereo)
+        engine.connect(timePitch, to: orchestraGain, format: stereo)
+        engine.connect(orchestraGain, to: stage, fromBus: 0, toBus: 0, format: stereo)
         engine.connect(soloPlayer, to: stage, fromBus: 0, toBus: 1, format: soloFile?.processingFormat ?? stereo)
-        engine.connect(stage, to: reverb, format: stereo)
+        engine.connect(stage, to: limiter, format: stereo)
+        engine.connect(limiter, to: reverb, format: stereo)
         engine.connect(reverb, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereo)
         engine.connect(tickPlayer, to: engine.mainMixerNode, fromBus: 0, toBus: 1, format: mono)
         timePitch.rate = playbackRate
