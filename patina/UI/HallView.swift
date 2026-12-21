@@ -255,15 +255,6 @@ private struct VenueCard: View {
                 .opacity(isSelected ? 1 : 0)
         }
         .lacquerCard(cornerRadius: 22)
-        .overlay(alignment: .topTrailing) {
-            if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.body)
-                    .foregroundStyle(Palette.saffron)
-                    .padding(10)
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(Palette.saffron.opacity(isSelected ? 0.6 : 0), lineWidth: 1)
