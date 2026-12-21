@@ -23,6 +23,11 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
         case late(bar: Int, seconds: Double)
     }
 
+    /// 一個算分的第 1 拍最後的結果（結算頁的小節圖用）。
+    enum BarResult: Equatable, Sendable {
+        case perfect, good, missed
+    }
+
     enum Event: Equatable, Sendable {
         /// 揮中第 bar 小節（從 1 算）的第 1 拍；offset 正數 = 晚、負數 = 早（真實秒數）。
         /// warmup 為 true 表示在暖身小節，不算分。
@@ -51,6 +56,10 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
     private(set) var strays = 0
     /// 算分的揮中，偏差（真實秒數）加總，算平均早晚用。
     private(set) var offsetSum = 0.0
+    /// 每個算分的第 1 拍的結果，照小節順序（第 0 個 = 示範之後的第一小節）。
+    private(set) var barResults: [BarResult] = []
+    /// 多揮的每一下在哪裡（第幾小節，有小數，從示範之後算起）。
+    private(set) var strayPositions: [Double] = []
 
     /// 「完美」的範圍（真實秒數）：第 1 拍前後 0.1 秒內。
     static let perfectWindow = 0.10
@@ -160,12 +169,21 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
         if abs(offset) <= window {
             // 同一個下拍揮第二下、或已經判漏拍的下拍：不算分也不扣分。
             guard nearest >= nextBar else { return .ignored }
+            // 拍子極快時，前一小節還沒判漏拍就揮中了下一小節：前一小節記成漏拍。
+            while nextBar < nearest {
+                if nextBar >= warmupBars {
+                    missed += 1
+                    record(.missed, bar: nextBar)
+                }
+                nextBar += 1
+            }
             nextBar = nearest + 1
             let perfect = abs(offset) <= Self.perfectWindow
             let warmup = nearest < warmupBars
             if !warmup {
                 if perfect { perfects += 1 } else { goods += 1 }
                 offsetSum += offset
+                record(perfect ? .perfect : .good, bar: nearest)
             }
             return .hit(bar: nearest + 1, offset: offset, perfect: perfect, warmup: warmup)
         }
@@ -184,8 +202,19 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
             stray = .wrongBeat(bar: bar + 1, beat: beatIndex + 1)
         }
         let warmup = nearest < warmupBars
-        if !warmup { strays += 1 }
+        if !warmup {
+            strays += 1
+            strayPositions.append(position - Double(warmupBars))
+        }
         return .stray(stray, warmup: warmup)
+    }
+
+    /// 記下第 bar 小節（從 0 算，含示範）的結果。中間跳過的小節之後一定會被 advance 補成漏拍。
+    private mutating func record(_ result: BarResult, bar: Int) {
+        let index = bar - warmupBars
+        guard index >= 0 else { return }
+        while barResults.count <= index { barResults.append(.missed) }
+        barResults[index] = result
     }
 
     /// 時間往前走到錄音的第 time 秒：過了的第 1 拍還沒揮，就記一次漏拍（可能一次好幾個）。
@@ -194,6 +223,7 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
         while nextBar < barCount, time > missDeadline(nextBar) {
             if nextBar >= warmupBars {
                 missed += 1
+                record(.missed, bar: nextBar)
                 events.append(.missed(bar: nextBar + 1))
             }
             nextBar += 1

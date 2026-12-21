@@ -4,13 +4,44 @@ import SwiftUI
 struct DownbeatTab: View {
     @EnvironmentObject private var app: AppModel
     @State private var path: [String] = []
+    /// 從結算頁按「Next Challenge」換過來的那一首，進畫面就直接開始。
+    @State private var autoStartID: String?
+
+    /// 挑戰順序：和選曲一樣，先 Basic 再 Advanced，各區照節目單。
+    private var order: [String] {
+        let pieces = app.gamePieces
+        return Tier.allCases.flatMap { tier in
+            pieces.filter { piece in
+                Repertoire.locate(piece.id).map { tier.contains($0.work) } ?? false
+            }.map(\.id)
+        }
+    }
+
+    private func next(after pieceID: String) -> String? {
+        let order = order
+        guard let i = order.firstIndex(of: pieceID), i + 1 < order.count else { return nil }
+        return order[i + 1]
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             DownbeatPickerView()
                 .navigationDestination(for: String.self) { pieceID in
                     if let piece = app.pieces[pieceID] {
-                        DownbeatGameView(audio: app.audio, piece: piece)
+                        let nextID = next(after: pieceID)
+                        DownbeatGameView(
+                            audio: app.audio, piece: piece,
+                            autoStart: autoStartID == pieceID,
+                            onNext: nextID.map { id in
+                                {
+                                    // 換掉堆疊最上面那一首：舊畫面消失時會停掉音樂和揮拍偵測。
+                                    autoStartID = id
+                                    if path.isEmpty { path = [id] } else { path[path.count - 1] = id }
+                                }
+                            },
+                            onHome: { path.removeAll() })
+                            // 換首時一定建新的一局，不沿用上一首的狀態。
+                            .id(pieceID)
                     }
                 }
         }
@@ -127,14 +158,23 @@ nonisolated enum DownbeatFormat {
 /// 真機揮手機；模擬器點畫面或按空白鍵。
 struct DownbeatGameView: View {
     @StateObject private var game: DownbeatGame
-    @Environment(\.dismiss) private var dismiss
+    /// 從上一首的結算頁接過來時，直接開始。
+    var autoStart = false
+    /// 下一首挑戰；沒有下一首時是 nil。
+    var onNext: (() -> Void)?
+    /// 回到選曲。
+    var onHome: () -> Void = {}
     @State private var isTouching = false
     /// 短評只亮一下就淡掉。
     @State private var showsFeedback = false
     @FocusState private var focused: Bool
 
-    init(audio: AudioManager, piece: Piece) {
+    init(audio: AudioManager, piece: Piece, autoStart: Bool = false,
+         onNext: (() -> Void)? = nil, onHome: @escaping () -> Void = {}) {
         _game = StateObject(wrappedValue: DownbeatGame(audio: audio, piece: piece))
+        self.autoStart = autoStart
+        self.onNext = onNext
+        self.onHome = onHome
     }
 
     private var program: Repertoire.Program? { Repertoire.locate(game.piece.id) }
@@ -180,7 +220,9 @@ struct DownbeatGameView: View {
             if game.stage == .ready {
                 readyCard.transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else if game.stage == .finished {
-                resultCard.transition(.opacity.combined(with: .scale(scale: 0.96)))
+                DownbeatResultsView(game: game, program: program, onNext: onNext,
+                                    onAgain: { game.start() }, onHome: onHome)
+                    .transition(.opacity)
             }
         }
         .animation(.snappy(duration: 0.35), value: game.stage)
@@ -206,6 +248,7 @@ struct DownbeatGameView: View {
         .onAppear {
             game.appear()
             focused = true
+            if autoStart, game.stage == .ready { game.start() }
         }
         .onDisappear { game.leave() }
     }
@@ -256,45 +299,6 @@ struct DownbeatGameView: View {
         .padding(20)
     }
 
-    // MARK: - 結算
-
-    private var resultCard: some View {
-        let round = game.round
-        return VStack(spacing: 14) {
-            Text(round.accuracy.map { DownbeatFormat.percent($0) } ?? "–")
-                .font(.serif(size: 96, weight: .light))
-                .monospacedDigit()
-                // 新紀錄：數字本身上一層漆金，不另外加標籤。
-                .foregroundStyle(game.isNewBest ? Palette.goldLight : Palette.horsehair)
-                .accessibilityLabel(game.isNewBest ? "New best" : "Accuracy")
-                .accessibilityValue(round.accuracy.map { DownbeatFormat.percent($0) } ?? "none")
-            Text(round.verdict)
-                .font(.serif(.body))
-                .foregroundStyle(Palette.horsehair.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("\(round.perfects) perfect · \(round.goods) good · \(round.missed) missed · \(round.strays) stray")
-                .font(.serif(.footnote))
-                .monospacedDigit()
-                .foregroundStyle(Palette.faint)
-                .multilineTextAlignment(.center)
-            VStack(spacing: 10) {
-                Button {
-                    game.start()
-                } label: {
-                    Text("Again").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(ViolinVarnishStyle())
-                Button("Choose another") { dismiss() }
-                    .buttonStyle(GlassCapsuleStyle())
-            }
-            .padding(.top, 12)
-        }
-        .padding(28)
-        .frame(maxWidth: 420)
-        .lacquerCard(cornerRadius: 26)
-        .padding(20)
-    }
 }
 
 /// 跑道：故意不畫拍格，也不提示下一拍在哪裡，只能靠耳朵。

@@ -204,6 +204,41 @@ struct DownbeatRoundTests {
         #expect(round.strays == 0)
     }
 
+    @Test func barResultsFollowTheScoreInOrder() {
+        var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 2)
+        _ = round.swing(atSourceTime: 1.0)      // 示範：不記
+        _ = round.swing(atSourceTime: 5.02)     // 第 3 小節完美
+        _ = round.swing(atSourceTime: 6.0)      // 第 3 小節第 3 拍：多揮
+        _ = round.advance(toSourceTime: 7.5)    // 第 4 小節漏掉
+        _ = round.swing(atSourceTime: 9.2)      // 第 5 小節不錯
+        _ = round.advance(toSourceTime: 30)
+        #expect(round.barResults.count == round.scoredBars)
+        #expect(Array(round.barResults.prefix(3)) == [.perfect, .missed, .good])
+        #expect(round.strayPositions.count == 1)
+        #expect(abs(round.strayPositions[0] - 0.5) < 1e-9)
+        #expect(round.hits + round.missed == round.scoredBars)
+    }
+
+    @Test func hittingTheNextBarCountsTheSkippedOneAsMissed() {
+        // 一小節 0.6 秒的極快片段：第 1 小節還沒判漏拍，就揮中了第 2 小節。
+        let fast = BeatMap(beats: (0..<10).map { 1 + Double($0) * 0.6 }, beatsPerBar: 1)
+        var round = DownbeatRound(map: fast, meter: 1, warmupBars: 0)
+        if case .hit(let bar, _, _, _) = round.swing(atSourceTime: 1.55) {
+            #expect(bar == 2)
+        } else {
+            Issue.record("should hit bar 2")
+        }
+        #expect(round.missed == 1)
+        #expect(round.barResults == [.missed, .perfect])
+    }
+
+    @Test func gradeUsesConcertWords() {
+        var round = DownbeatRound(map: Self.map, meter: 4, warmupBars: 0)
+        for bar in 0..<10 { _ = round.swing(atSourceTime: 1 + Double(bar) * 2) }
+        #expect(round.grade == "Bravo")
+        #expect(DownbeatRound(map: Self.map, meter: 4).grade == "From the Top")
+    }
+
     @Test func everyPlayableClipHasAMeterAndBars() throws {
         let pieces = try ClipsTests.pieces()
         #expect(pieces.contains(where: DownbeatMeter.isPlayable))

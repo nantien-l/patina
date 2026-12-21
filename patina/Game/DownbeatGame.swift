@@ -73,10 +73,12 @@ final class DownbeatGame: ObservableObject {
         loop?.cancel()
         loop = nil
         detector.stop()
+        stage = .ready
+        // 「Next Challenge」換首時，下一首可能已經載入、開始播了：那就不要去停它。
+        guard audio.piece?.id == piece.id else { return }
         audio.resetPosition()
         audio.playbackRate = 1
         audio.fadeMusic(to: 1, over: 0)
-        stage = .ready
     }
 
     /// 從頭開始一局。
@@ -88,6 +90,9 @@ final class DownbeatGame: ObservableObject {
         marks = []
         isNewBest = false
         demoPulseHost = nil
+        #if DEBUG
+        autoplayStep = 0
+        #endif
         best = DownbeatBest.accuracy(for: piece.id)
         if audio.piece?.id != piece.id || audio.isConcerto { audio.load(piece) }
         audio.playbackRate = 1
@@ -127,6 +132,9 @@ final class DownbeatGame: ObservableObject {
                 say("Listen")
                 nextDemo += 1
             }
+            #if DEBUG
+            autoplay(upTo: time)
+            #endif
             if !saidYourTurn, nextDemo == demo.count,
                round.barPosition(atSourceTime: time) >= Double(round.warmupBars) - 0.5 {
                 say("Your turn")
@@ -157,6 +165,30 @@ final class DownbeatGame: ObservableObject {
         }
         stage = .finished
     }
+
+    #if DEBUG
+    /// 截圖用：`-downbeatAutoplay YES` 時遊戲照一組固定的偏差自己揮，偶爾漏拍、偶爾揮到別拍。
+    private var autoplayStep = 0
+    private static let autoplayOffsets: [Double?] = [0.02, -0.05, 0.14, -0.03, nil, 0.06, -0.18, 0.01, 0.09, -0.07]
+
+    private func autoplay(upTo time: Double) {
+        guard UserDefaults.standard.bool(forKey: "downbeatAutoplay") else { return }
+        while true {
+            let bar = round.warmupBars + autoplayStep / 2
+            guard bar < round.barCount else { return }
+            let isStray = autoplayStep % 2 == 1
+            let offset = Self.autoplayOffsets[(autoplayStep / 2) % Self.autoplayOffsets.count]
+            // 每五小節在小節中間多揮一下。
+            if isStray, (autoplayStep / 2) % 5 != 3 { autoplayStep += 1; continue }
+            guard let offset else { autoplayStep += 1; continue }
+            let target = isStray ? (round.downbeatTime(bar) + round.downbeatTime(min(bar + 1, round.barCount - 1))) / 2
+                                 : round.downbeatTime(bar) + offset
+            guard time >= target else { return }
+            handle(round.swing(atSourceTime: target), at: round.barPosition(atSourceTime: target))
+            autoplayStep += 1
+        }
+    }
+    #endif
 
     // MARK: - 判定
 
@@ -232,6 +264,20 @@ extension DownbeatRound {
         guard let offset = averageOffset else { return base + "." }
         let lean = abs(offset) <= 0.03 ? "right on time" : (offset < 0 ? "a touch early" : "a touch late")
         return "\(base), \(lean)."
+    }
+}
+
+extension DownbeatRound {
+    /// 結算頁的大字評等，用音樂會的語彙。
+    var grade: String {
+        guard let accuracy else { return "From the Top" }
+        switch accuracy {
+        case 0.95...: return "Bravo"
+        case 0.85..<0.95: return "Encore"
+        case 0.7..<0.85: return "Steady Hand"
+        case 0.5..<0.7: return "Back to Rehearsal"
+        default: return "From the Top"
+        }
     }
 }
 
