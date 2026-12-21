@@ -142,7 +142,7 @@ private struct ClipPreviewCard: View {
                 Text("Preview").smallCapsLabel(color: Palette.azure)
                 Text(title)
                     .font(.pingFang(size: 26, weight: .light, relativeTo: .title))
-                    .tracking(1.0)
+                    .tracking(0.2)
                     .foregroundStyle(Palette.horsehair)
                 if let program {
                     Text("\(program.movement.numeral) \(program.movement.tempo)")

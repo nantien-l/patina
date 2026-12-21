@@ -7,6 +7,11 @@ struct HomeTiersTests {
     @Test func concertosGoToAdvancedAndEverythingElseToBasic() {
         let advanced = Set(Repertoire.works.filter(\.isConcerto).map(\.id))
         #expect(advanced == ["rach2", "rach3"])
+        // 切換器的兩區剛好分完全部作品，不重複也不漏。
+        for work in Repertoire.works {
+            #expect(Tier.allCases.filter { $0.contains(work) }.count == 1)
+        }
+        #expect(Tier.advanced.contains(Repertoire.works.first { $0.id == "rach2" }!))
     }
 
     @Test func everyClipWithStemsIsInAConcerto() throws {

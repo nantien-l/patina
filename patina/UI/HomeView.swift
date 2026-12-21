@@ -22,6 +22,8 @@ struct HomeView: View {
     @State private var showsArchive = false
     /// 展開中的樂章（有好幾段的樂章點一下會展開）。
     @State private var expandedMovement: String?
+    /// 現在看 Basic 還是 Advanced（和 Downbeat 分頁共用）。
+    @AppStorage(Tier.storageKey) private var tier: Tier = .basic
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -38,14 +40,8 @@ struct HomeView: View {
                 if featured.isEmpty {
                     emptyNote
                 } else {
-                    let basic = featured.filter { !$0.isConcerto }
-                    let advanced = featured.filter(\.isConcerto)
-                    if !basic.isEmpty {
-                        section(.basic, works: basic)
-                    }
-                    if !advanced.isEmpty {
-                        section(.advanced, works: advanced)
-                    }
+                    TierPicker(selection: $tier)
+                    section(tier, works: featured.filter(tier.contains))
                 }
                 if !upcoming.isEmpty {
                     LazyVGrid(columns: columns(UpcomingLayout.columnCount(isRegular: isRegular, dynamicTypeSize: dynamicTypeSize)), alignment: .leading, spacing: 12) {
@@ -125,42 +121,36 @@ struct HomeView: View {
             .lacquerCard()
     }
 
-    // MARK: - 兩區：Basic（交響曲、序曲）和 Advanced（協奏曲）
+    // MARK: - 兩區：Basic（交響曲、序曲）和 Advanced（協奏曲），上方切換
 
-    private enum Tier {
-        case basic, advanced
-
-        var eyebrow: String { self == .basic ? "Basic" : "Advanced" }
-        var title: String { self == .basic ? "Symphonies & Overtures" : "Concertos" }
-        var note: String {
-            self == .basic
-                ? "The whole orchestra follows your baton."
-                : "The soloist keeps their own tempo. Lead the orchestra and stay with them."
-        }
-        var accent: Color { self == .basic ? Palette.saffron : Palette.azure }
+    private func note(for tier: Tier) -> String {
+        tier == .basic
+            ? "The whole orchestra follows your baton."
+            : "The soloist keeps their own tempo. Lead the orchestra and stay with them."
     }
 
     private func section(_ tier: Tier, works: [Work]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Capsule().fill(tier.accent).frame(width: 18, height: 3)
-                    Text(tier.eyebrow).smallCapsLabel(color: tier.accent)
-                }
-                Text(tier.title).sectionTitle(size: 24)
-                Text(tier.note)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.oldIvory)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            Text(note(for: tier))
+                .font(.footnote)
+                .foregroundStyle(Palette.oldIvory)
+                .padding(.horizontal, 4)
             LazyVGrid(columns: columns(isRegular ? 2 : 1), alignment: .leading, spacing: 16) {
                 ForEach(works) { work in
                     workCard(work)
                 }
             }
         }
-        .padding(.top, tier == .advanced ? 14 : 0)
+        .id(tier)
+        .transition(.opacity)
+    }
+
+    private func workTitle(_ title: String, size: CGFloat) -> some View {
+        Text(title)
+            .font(.pingFang(size: size, weight: .light, relativeTo: .largeTitle))
+            .tracking(-0.2)
+            .foregroundStyle(Palette.horsehair)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func clipLength(_ pieceID: String) -> String? {
@@ -175,10 +165,11 @@ struct HomeView: View {
                 .frame(height: 10)
             VStack(alignment: .leading, spacing: 4) {
                 Text(work.composer).smallCapsLabel()
-                Text(work.title)
-                    .font(.pingFang(size: 44, weight: .light, relativeTo: .largeTitle))
-                    .tracking(1.8)
-                    .foregroundStyle(Palette.horsehair)
+                // 一行放得下就用大字；放不下（例如仲夏夜之夢）換小一號再換行，不要拉開字距硬撐。
+                ViewThatFits(in: .horizontal) {
+                    workTitle(work.title, size: 40).lineLimit(1)
+                    workTitle(work.title, size: 31)
+                }
                 Text(work.catalogue)
                     .font(.serif(.subheadline))
                     .foregroundStyle(Palette.oldIvory)
@@ -284,7 +275,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(work.title)
                         .font(.pingFang(size: 28, weight: .light, relativeTo: .title))
-                        .tracking(0.5)
+                        .tracking(0)
                         .foregroundStyle(Palette.horsehair)
                         .lineLimit(1)
                         .allowsTightening(true)

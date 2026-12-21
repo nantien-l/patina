@@ -20,11 +20,13 @@ struct DownbeatTab: View {
 // MARK: - 選曲
 
 /// 選曲：一張卡一段音樂，標出多長、幾小節、你的最佳正確率。
-/// 和首頁一樣分兩區：交響曲放 Basic，協奏曲（要從鋼琴底下聽出樂團的第一拍）放 Advanced。
+/// 和首頁一樣用 Basic／Advanced 切換：交響曲放 Basic，協奏曲（要從鋼琴底下聽出樂團的第一拍）放 Advanced。
 struct DownbeatPickerView: View {
     @EnvironmentObject private var app: AppModel
     /// 從遊戲回來時重讀最佳成績。
     @State private var refresh = 0
+    /// 和首頁同一個 Basic／Advanced 選擇。
+    @AppStorage(Tier.storageKey) private var tier: Tier = .basic
 
     private struct WorkGroup: Identifiable {
         let work: Work
@@ -66,9 +68,12 @@ struct DownbeatPickerView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .lacquerCard()
                 }
-                section("Basic", note: "Symphonies and overtures", all.filter { !$0.work.isConcerto })
-                section("Advanced", note: "Concertos · find the orchestra under the piano",
-                        all.filter { $0.work.isConcerto })
+                if !all.isEmpty {
+                    TierPicker(selection: $tier)
+                    section(note: tier == .basic ? "Beat one of every bar"
+                                                 : "Find the orchestra under the piano",
+                            all.filter { tier.contains($0.work) })
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -84,13 +89,11 @@ struct DownbeatPickerView: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, note: String, _ groups: [WorkGroup]) -> some View {
+    private func section(note: String, _ groups: [WorkGroup]) -> some View {
         if !groups.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).sectionTitle()
-                    Text(note).smallCapsLabel(size: 10, color: Palette.faint)
-                }
+                Text(note).smallCapsLabel(size: 10, color: Palette.faint)
+                    .padding(.leading, 4)
                 ForEach(groups) { group in
                     VStack(alignment: .leading, spacing: 8) {
                         Text("\(group.work.composer) · \(group.work.title)").smallCapsLabel()
@@ -104,6 +107,13 @@ struct DownbeatPickerView: View {
                     }
                 }
             }
+        } else {
+            Text("No pieces here yet.")
+                .font(.footnote)
+                .foregroundStyle(Palette.oldIvory)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lacquerCard()
         }
     }
 
