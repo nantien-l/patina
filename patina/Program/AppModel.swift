@@ -29,6 +29,10 @@ final class AppModel: ObservableObject {
     @Published var followsDynamics: Bool {
         didSet { UserDefaults.standard.set(followsDynamics, forKey: Keys.followsDynamics) }
     }
+    /// 協奏曲模式：有獨奏、樂團兩軌的曲目，獨奏照原速，只有樂團跟著你。
+    @Published var concertoMode: Bool {
+        didSet { UserDefaults.standard.set(concertoMode, forKey: Keys.concertoMode) }
+    }
     @Published var venue: Venue {
         didSet {
             audio.venue = venue
@@ -41,6 +45,7 @@ final class AppModel: ObservableObject {
         static let followsTempo = "followsTempo"
         static let followsDynamics = "followsDynamics"
         static let venue = "venue"
+        static let concertoMode = "concertoMode"
     }
 
     init() {
@@ -48,6 +53,7 @@ final class AppModel: ObservableObject {
         countInBeats = defaults.object(forKey: Keys.countIn) as? Int ?? 2
         followsTempo = defaults.object(forKey: Keys.followsTempo) as? Bool ?? true
         followsDynamics = defaults.object(forKey: Keys.followsDynamics) as? Bool ?? true
+        concertoMode = defaults.object(forKey: Keys.concertoMode) as? Bool ?? true
         venue = Venue(rawValue: defaults.string(forKey: Keys.venue) ?? "") ?? .concertHall
         audio.venue = venue
         let loaded = PieceLibrary.loadAll().filter { !$0.isPlaceholder }
@@ -78,9 +84,12 @@ final class AppModel: ObservableObject {
             .filter { $0.id != ClickTrack.piece.id && !DownbeatMeter.unsuitable.contains($0.id) }
     }
 
-    /// 先把曲目載進播放器（已經載好就不動）。
-    func prepare(pieceID: String) {
-        guard let piece = pieces[pieceID], audio.piece?.id != piece.id else { return }
-        audio.load(piece)
+    /// 先把曲目載進播放器（已經載好、模式也一樣就不動）。
+    /// - concerto: 指揮台用；有兩軌的協奏曲照設定載入兩軌。其他頁面（拍點標記等）都用原本的混音。
+    func prepare(pieceID: String, concerto: Bool = false) {
+        guard let piece = pieces[pieceID] else { return }
+        let wantsStems = concerto && concertoMode && piece.concerto != nil
+        guard audio.piece?.id != piece.id || audio.isConcerto != wantsStems else { return }
+        audio.load(piece, concerto: wantsStems)
     }
 }

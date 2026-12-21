@@ -19,6 +19,8 @@ nonisolated struct PerformanceRecord: Equatable, Sendable {
 /// - 強弱：揮得越大越大聲、越小越小聲（預備拍的大小當作中強，算式在 `DynamicsFollower`）。
 ///   和變速是分開的兩層，關掉其中一個不影響另一個。
 /// - 收拍（按鈕）：樂團淡出停下；再給預備拍，就從停下的地方接下去。
+/// - 協奏曲：獨奏永遠照錄音原速，只有樂團跟著你。開頭若是獨奏的前奏（`Concerto.orchestraEntry`），
+///   揮一下就開始播前奏，樂團進來前跳提示；前奏最後幾下揮拍當作預備拍，量出樂團進來的速度。
 final class Conductor: ObservableObject {
     enum Phase: Equatable {
         /// 等你開始。
@@ -29,6 +31,8 @@ final class Conductor: ObservableObject {
         case scheduled(entry: Double)
         /// 收拍了，等預備拍續奏。
         case paused
+        /// 協奏曲的獨奏前奏正在照原速播；entry 是樂團該進來（交給你指揮）的真實時間。
+        case soloIntro(entry: Double)
     }
 
     @Published private(set) var phase: Phase = .ready
@@ -69,6 +73,11 @@ final class Conductor: ObservableObject {
     /// 收拍時停在第幾拍，續奏從這裡接。
     private var heldBeat: Double?
     private var cancellables: Set<AnyCancellable> = []
+    /// 獨奏前奏播到樂團進來那一刻，把指揮交給你。
+    private var takeOverTask: Task<Void, Never>?
+
+    /// 樂團進來前多少秒開始跳提示。
+    static let cueSeconds = 6.0
 
     // 演出紀錄
     private var bpmSamples: [Double] = []
@@ -92,6 +101,7 @@ final class Conductor: ObservableObject {
 
     func start() { detector.start() }
     func stop() {
+        cancelTakeOver()
         detector.stop()
         // 先離開演奏狀態，停下音樂才不會被當成曲終
         phase = .ready
@@ -129,6 +139,7 @@ final class Conductor: ObservableObject {
 
     /// 回到開頭，重新起奏。
     func reset() {
+        cancelTakeOver()
         // 先離開演奏狀態，停下音樂才不會被當成曲終
         phase = .ready
         audio.resetPosition()
@@ -157,8 +168,24 @@ final class Conductor: ObservableObject {
     private func handle(_ beat: ConductorBeat) {
         guard finale == nil else { return } // 曲終畫面上揮拍不起奏
         switch phase {
+        case .ready where soloIntroBeat != nil:
+            startSoloIntro()
         case .ready, .countingIn, .paused:
             countInBeat(at: beat.time, amplitude: beat.amplitude)
+        case .soloIntro(let entry):
+            // 前奏最後幾秒的揮拍當作預備拍（量速度和大小）；更早的不理。
+            guard beat.time > entry - Self.cueSeconds else { return }
+            if beat.time > entry - 0.25 {
+                takeOver(at: entry)
+                handle(beat)
+                return
+            }
+            if let last = countIn.last, beat.time - last > 2.5 {
+                countIn = []
+                countInAmplitudes = []
+            }
+            countIn.append(beat.time)
+            if let amplitude = beat.amplitude { countInAmplitudes.append(amplitude) }
         case .scheduled(let entry):
             // 下拍前一點點的揮拍就是「下拍本身」，也算進來。更早的忽略。
             guard beat.time > entry - 0.25 else { return }
@@ -166,6 +193,76 @@ final class Conductor: ObservableObject {
             followTempo(at: beat.time)
             followDynamics(beat)
         }
+    }
+
+    // MARK: - 協奏曲的獨奏前奏
+
+    /// 這一次要先播獨奏前奏：協奏曲、從頭開始、樂團不是一開始就進來。
+    private var soloIntroBeat: Int? {
+        guard audio.isConcerto, heldBeat == nil, finale == nil,
+              let entry = audio.piece?.concerto?.orchestraEntry, entry > startBeat else { return nil }
+        return entry
+    }
+
+    /// 樂團該進來時，還有幾秒（前奏中才有值）。
+    var secondsUntilOrchestra: Double? {
+        guard case .soloIntro(let entry) = phase else { return nil }
+        return max(0, entry - AudioManager.now())
+    }
+
+    private func startSoloIntro() {
+        guard let entryBeat = soloIntroBeat else { return }
+        countIn = []
+        countInAmplitudes = []
+        audio.playbackRate = 1
+        audio.fadeMusic(to: 1, over: 0)
+        audio.play(fromBeat: Double(startBeat))
+        guard let entry = audio.hostTime(whenBeatSounds: Double(entryBeat)) else { return }
+        phase = .soloIntro(entry: entry)
+        takeOverTask = Task { @MainActor [weak self] in
+            let wait = entry - AudioManager.now()
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled, let self, case .soloIntro = self.phase else { return }
+            self.takeOver(at: entry)
+        }
+    }
+
+    /// 樂團進來了，從這一刻起照你的速度。前奏最後有揮兩下以上，就用你揮的速度；不然先照錄音。
+    private func takeOver(at entry: Double) {
+        cancelTakeOver()
+        guard let map = audio.beatMap, let entryBeat = audio.piece?.concerto?.orchestraEntry else { return }
+        bpmSamples = []
+        offsetSamples = []
+        playedSeconds = 0
+        dynamics = DynamicsFollower()
+        dynamics.calibrate(with: countInAmplitudes)
+        audio.fadeMusic(to: followsDynamics ? dynamics.volume : 1, over: 0.3)
+        countInAmplitudes = []
+
+        let recordedGap = 60 / map.recordedBPM(atBeat: Double(entryBeat))
+        var measuredGap: Double?
+        if countIn.count >= 2 {
+            let gaps = zip(countIn.dropFirst(), countIn).map { $0 - $1 }
+            measuredGap = gaps.reduce(0, +) / Double(gaps.count)
+        }
+        subdivision = resolveSubdivision(map: map, recordedGap: recordedGap, measuredGap: measuredGap)
+        let k = Double(subdivision)
+        let userGap = measuredGap ?? recordedGap / k
+        let entryFollower = TempoFollower(gap: userGap, rate: recordedGap / (userGap * k))
+        follower = entryFollower
+        if followsTempo { audio.glide(to: entryFollower.rate, over: min(userGap, 0.8)) }
+        previousBeatTime = countIn.last
+        conductedBPM = 60 / userGap
+        bpmSamples.append(60 / userGap)
+        segmentStart = entry
+        countIn = []
+        lastOffset = nil
+        phase = .scheduled(entry: entry)
+    }
+
+    private func cancelTakeOver() {
+        takeOverTask?.cancel()
+        takeOverTask = nil
     }
 
     // MARK: - 起奏

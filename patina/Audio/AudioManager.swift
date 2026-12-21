@@ -7,7 +7,8 @@ import Combine
 /// 訊號流向：
 ///   樂團音檔 player ─┐
 ///                    ├─ bus（混音）─ timePitch（變速不變調）─ reverb（場地殘響）─ 喇叭
-///   拍點提示音 click ─┘
+///   拍點提示音 click ─┘                                              ↑
+///   協奏曲的獨奏 solo ──────────（不變速）────────────────── stage ─┘
 ///
 /// 提示音和音樂一起經過變速器，所以不管打快打慢，提示音都會剛好落在錄音的拍點上，
 /// 拿來檢查拍點地圖標得準不準。
@@ -22,12 +23,18 @@ final class AudioManager: ObservableObject {
     private let clickPlayer = AVAudioPlayerNode()
     /// 立即發聲的「嗒」，測試揮拍用；不經過變速器，按下就響。
     private let tickPlayer = AVAudioPlayerNode()
+    /// 協奏曲的獨奏：不經過變速器，永遠照錄音原速。
+    private let soloPlayer = AVAudioPlayerNode()
     private let bus = AVAudioMixerNode()
+    /// 樂團（變速後）和獨奏在這裡會合，再一起進殘響。
+    private let stage = AVAudioMixerNode()
     private let timePitch = AVAudioUnitTimePitch()
     /// 場地殘響（音樂廳、教堂）。
     private let reverb = AVAudioUnitReverb()
 
     @Published private(set) var piece: Piece?
+    /// 目前載入的是協奏曲的兩軌（獨奏照原速、樂團跟指揮），而不是原本的混音。
+    @Published private(set) var isConcerto = false
     @Published private(set) var isPlaying = false
     /// 暫停（收拍）時停在第幾拍；續奏會從下一個整數拍接回去。
     @Published private(set) var pausedAtBeat: Double?
@@ -63,6 +70,8 @@ final class AudioManager: ObservableObject {
     @Published var latencyAdjustment: Double = 0
 
     private var file: AVAudioFile?
+    /// 協奏曲的獨奏音檔。
+    private var soloFile: AVAudioFile?
     private var sampleRate: Double = 44_100
     private var playToken = 0
     /// 正在進行的速度滑動；停下、收拍或重新起奏時取消。
@@ -74,6 +83,9 @@ final class AudioManager: ObservableObject {
     // 播放時鐘：在真實時間 anchorHost 那一刻，錄音正被「送出」到 anchorSource 秒。
     private var anchorHost: Double = 0
     private var anchorSource: Double = 0
+    // 獨奏的時鐘：真實時間 soloAnchorHost 那一刻送出錄音的 soloAnchorSource 秒，之後永遠是 1 倍速。
+    private var soloAnchorHost: Double = 0
+    private var soloAnchorSource: Double = 0
 
     var beatMap: BeatMap? { piece?.beatMap }
     var duration: Double { file.map { Double($0.length) / sampleRate } ?? 0 }
@@ -82,6 +94,8 @@ final class AudioManager: ObservableObject {
         configureAudioSession()
         engine.attach(player)
         engine.attach(clickPlayer)
+        engine.attach(soloPlayer)
+        engine.attach(stage)
         engine.attach(tickPlayer)
         engine.attach(bus)
         engine.attach(timePitch)
@@ -94,10 +108,28 @@ final class AudioManager: ObservableObject {
 
     // MARK: - 載入曲目
 
-    func load(_ newPiece: Piece) {
+    /// - concerto: 曲目有獨奏、樂團兩軌時，載入兩軌（協奏曲模式）；找不到兩軌就用原本的混音。
+    func load(_ newPiece: Piece, concerto: Bool = false) {
         stop()
         pausedAtBeat = nil
         piece = newPiece
+        soloFile = nil
+        isConcerto = false
+        if concerto, let stems = newPiece.concerto,
+           let soloURL = PieceLibrary.findResource(named: stems.soloFile),
+           let orchestraURL = PieceLibrary.findResource(named: stems.orchestraFile),
+           let solo = try? AVAudioFile(forReading: soloURL),
+           let orchestra = try? AVAudioFile(forReading: orchestraURL),
+           solo.processingFormat.sampleRate == orchestra.processingFormat.sampleRate {
+            file = orchestra
+            soloFile = solo
+            isConcerto = true
+            sampleRate = orchestra.processingFormat.sampleRate
+            rebuildGraph(sampleRate: sampleRate, fileFormat: orchestra.processingFormat)
+            clickSounds = Self.makeClickSounds(sampleRate: sampleRate)
+            lastError = nil
+            return
+        }
         guard let url = newPiece.audioURL else {
             file = nil
             lastError = "找不到音檔 \(newPiece.audioFile)"
@@ -144,6 +176,19 @@ final class AudioManager: ObservableObject {
     var audibleSourceTime: Double? {
         guard isPlaying else { return nil }
         return renderedSourceTime(atHost: Self.now() - outputLatency)
+    }
+
+    /// 協奏曲：此刻耳朵聽到的獨奏是錄音的第幾秒（沒在播放或不是協奏曲時為 nil）。
+    var audibleSoloTime: Double? {
+        guard isPlaying, isConcerto else { return nil }
+        return soloAnchorSource + (Self.now() - outputLatency - soloAnchorHost)
+    }
+
+    /// 協奏曲：樂團比獨奏快了幾秒（錄音時間；正數 = 樂團搶先，負數 = 樂團落後）。
+    /// 錄音裡兩邊本來就對齊，所以 0 就是和獨奏家完全黏在一起。
+    var orchestraLead: Double? {
+        guard let solo = audibleSoloTime, let orchestra = audibleSourceTime else { return nil }
+        return orchestra - solo
     }
 
     /// 此刻耳朵聽到的是第幾拍（有小數，例如 4.5 = 第 4 拍和第 5 拍正中間）。
@@ -302,6 +347,20 @@ final class AudioManager: ObservableObject {
         player.play(at: when)
         clickPlayer.play(at: when)
 
+        if let soloFile {
+            // 獨奏從同一個位置開始，照原速播。樂團多經過變速器，晚一點才出聲，
+            // 所以獨奏也晚這麼多送出，兩邊才會同時被聽到。
+            let soloAt = renderAt + timePitch.auAudioUnit.latency
+            if startFrame < soloFile.length {
+                soloPlayer.scheduleSegment(soloFile, startingFrame: startFrame,
+                                           frameCount: AVAudioFrameCount(soloFile.length - startFrame),
+                                           at: nil, completionHandler: nil)
+                soloPlayer.play(at: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: soloAt)))
+            }
+            soloAnchorHost = renderAt
+            soloAnchorSource = segmentStart
+        }
+
         anchorHost = renderAt
         anchorSource = segmentStart
         pausedAtBeat = nil
@@ -359,6 +418,7 @@ final class AudioManager: ObservableObject {
         playToken += 1 // 讓被中斷的那段的「播完了」通知失效
         player.stop()
         clickPlayer.stop()
+        soloPlayer.stop()
     }
 
     private func segmentDidFinish(token: Int) {
@@ -413,7 +473,9 @@ final class AudioManager: ObservableObject {
         engine.connect(player, to: bus, fromBus: 0, toBus: 0, format: fileFormat ?? stereo)
         engine.connect(clickPlayer, to: bus, fromBus: 0, toBus: 1, format: mono)
         engine.connect(bus, to: timePitch, format: stereo)
-        engine.connect(timePitch, to: reverb, format: stereo)
+        engine.connect(timePitch, to: stage, fromBus: 0, toBus: 0, format: stereo)
+        engine.connect(soloPlayer, to: stage, fromBus: 0, toBus: 1, format: soloFile?.processingFormat ?? stereo)
+        engine.connect(stage, to: reverb, format: stereo)
         engine.connect(reverb, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereo)
         engine.connect(tickPlayer, to: engine.mainMixerNode, fromBus: 0, toBus: 1, format: mono)
         timePitch.rate = playbackRate

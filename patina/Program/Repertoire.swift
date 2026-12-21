@@ -105,6 +105,7 @@ enum Repertoire {
              winding: .rach2, cloth: Palette.midnight, performer: "Chun-Chieh Yen, piano\n\(ntuso)",
              movements: [
                 Movement(numeral: "I.", tempo: "Moderato", name: "1st Movement", segments: [
+                    Segment(pieceID: "R2-1-opening", label: "Opening"),
                     Segment(pieceID: "R2-1-theme", label: "Theme"),
                     Segment(pieceID: "R2-1-high", label: "High"),
                 ]),
@@ -114,6 +115,14 @@ enum Repertoire {
                 Movement(numeral: "III.", tempo: "Allegro scherzando", name: "3rd Movement", segments: [
                     Segment(pieceID: "R2-3-entry", label: "Entry"),
                     Segment(pieceID: "R2-3-ending", label: "Ending"),
+                ]),
+             ]),
+        Work(id: "rach3", composer: "Rachmaninoff", title: "Rach 3",
+             catalogue: "Piano Concerto No. 3 in D minor, Op. 30", shortCatalogue: "No. 3 · Op. 30",
+             winding: .rach2, cloth: Palette.oxblood, performer: ntuso,
+             movements: [
+                Movement(numeral: "I.", tempo: "Allegro ma non tanto", name: "1st Movement", segments: [
+                    Segment(pieceID: "R3-1-opening", label: "Opening"),
                 ]),
              ]),
         Work(id: "brahms4", composer: "Brahms", title: "Brahms 4",

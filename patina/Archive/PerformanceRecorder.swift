@@ -90,7 +90,7 @@ final class PerformanceRecorder: ObservableObject {
             // 曲終會先送 finale（已經存好、清掉 current）。走到這裡還有紀錄 = 重來或離開，丟掉。
             sampler = nil
             current = nil
-        case .countingIn:
+        case .countingIn, .soloIntro:
             break
         }
     }

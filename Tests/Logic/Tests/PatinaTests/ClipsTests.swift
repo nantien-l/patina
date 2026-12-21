@@ -95,7 +95,7 @@ struct ClipsTests {
 
     /// 片段代號統一成「作品-樂章-名稱」（序曲沒有樂章），每段都有名字。
     @Test func clipNamesFollowOneFormat() throws {
-        let pattern = try Regex("(D9|B3|T6|R2|B4)-[1-4]-[a-z]+(-[a-z]+)*|(W|MD|TRJ|1812)-[a-z]+(-[a-z]+)*")
+        let pattern = try Regex("(D9|B3|T6|R2|R3|B4)-[1-4]-[a-z]+(-[a-z]+)*|(W|MD|TRJ|1812)-[a-z]+(-[a-z]+)*")
         for work in Repertoire.works where work.id != "tempotest" {
             for segment in work.movements.flatMap(\.segments) {
                 #expect(segment.pieceID.wholeMatch(of: pattern) != nil, "\(segment.pieceID)")
@@ -105,6 +105,37 @@ struct ClipsTests {
         for piece in try Self.pieces() {
             #expect(piece.audioFile == "\(piece.id).m4a")
         }
+    }
+
+    /// 協奏曲：兩軌都在、和原檔一樣長，樂團進來的拍在地圖裡。
+    @Test func concertoClipsHaveMatchingStems() throws {
+        let concertos = try Self.pieces().filter { $0.concerto != nil }
+        #expect(Set(concertos.map(\.id)).isSuperset(of: ["R2-1-opening", "R2-1-theme", "R3-1-opening"]))
+        for piece in concertos {
+            let stems = try #require(piece.concerto)
+            let mix = try AVAudioFile(forReading: Self.folder.appending(path: piece.audioFile))
+            for name in stems.files {
+                let stem = try AVAudioFile(forReading: Self.folder.appending(path: name))
+                let gap = abs(Double(stem.length) / stem.processingFormat.sampleRate - Double(mix.length) / mix.processingFormat.sampleRate)
+                #expect(gap < 0.1, "\(name) 和 \(piece.audioFile) 長度差 \(gap) 秒")
+            }
+            #expect(stems.orchestraEntry >= 0 && stems.orchestraEntry < piece.beatMap.count, "\(piece.id)")
+        }
+        // 拉二開頭：鋼琴先獨奏，樂團 30 秒左右才進來。
+        let opening = try #require(concertos.first { $0.id == "R2-1-opening" })
+        let entry = opening.beatMap.beats[try #require(opening.concerto?.orchestraEntry)]
+        #expect(entry > 28 && entry < 33)
+    }
+
+    /// 兩軌不是獨立的曲目，不會被當成「尚未標拍點」的音檔列出來。
+    @Test func stemsAreNotListedAsPieces() throws {
+        let concerto = Concerto(soloist: "Piano", soloFile: "X-solo.m4a", orchestraFile: "X-orch.m4a", orchestraEntry: 3)
+        let piece = Piece(id: "X", title: "X", composer: "X", audioFile: "X.m4a",
+                          beatMap: BeatMap(beats: [0, 1, 2, 3, 4]), concerto: concerto)
+        let decoded = try JSONDecoder().decode(Piece.self, from: Data(piece.jsonString().utf8))
+        #expect(decoded.concerto == concerto)
+        let bare = try JSONDecoder().decode(Concerto.self, from: Data(#"{"soloist":"Violin","soloFile":"a","orchestraFile":"b"}"#.utf8))
+        #expect(bare.orchestraEntry == 0)
     }
 
     @Test func oldClipNamesStillFindTheirPiece() throws {

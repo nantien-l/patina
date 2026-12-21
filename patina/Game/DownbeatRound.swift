@@ -174,6 +174,8 @@ nonisolated struct DownbeatRound: Equatable, Sendable {
 /// 小遊戲用的拍號：地圖常常一小節只記一個點，這裡補上實際一小節有幾拍。
 nonisolated enum DownbeatMeter {
     static let known: [String: Int] = [
+        "R2-1-opening": 2,      // Moderato 2/2（開頭是鋼琴獨奏的和弦）
+        "R3-1-opening": 4,      // Allegro ma non tanto 4/4
         "D9-1-intro": 4,        // Adagio 4/8
         "D9-1-ending": 2,    // Allegro molto 2/4
         "D9-2-theme": 4,        // Largo 4/4
@@ -208,7 +210,8 @@ nonisolated enum DownbeatMeter {
     /// 拉二前兩個樂章獨奏速度很自由，拍點初稿還沒用耳朵確認過，先不拿來考人。
     /// 羅密歐與茱麗葉、1812 結尾的初稿也是每一拍一點，等 lnt 點完每小節第一拍再開放。
     static let unsuitable: Set<String> = ["W-ending", "R2-1-theme", "R2-1-high", "R2-2-ending", "B4-1-ending", "MD-fairies", "1812-opening",
-                                              "1812-ending", "TRJ-first-attempt", "TRJ-ultra-hard", "TRJ-epic", "TRJ-struggle"]
+                                              "1812-ending", "TRJ-first-attempt", "TRJ-ultra-hard", "TRJ-epic", "TRJ-struggle",
+                                              "R2-1-opening", "R3-1-opening"]
 
     static func meter(for piece: Piece) -> Int {
         if let m = known[piece.id] { return m }

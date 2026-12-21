@@ -13,17 +13,19 @@ nonisolated struct Piece: Codable, Identifiable, Equatable, Sendable {
     /// 音檔檔名（含副檔名），和 json 一起放在 App 裡，例如 "eroica.m4a"。
     var audioFile: String
     var beatMap: BeatMap
+    /// 協奏曲：獨奏和樂團分開的兩軌。有它，指揮時獨奏照錄音原速，只有樂團跟著你變速。
+    var concerto: Concerto?
 
     /// 還沒有真的拍點時，App 用固定速度假造的地圖。
     var isPlaceholder: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, composer, performer, performanceDate, audioFile, beatMap
+        case id, title, composer, performer, performanceDate, audioFile, beatMap, concerto
     }
 
     init(id: String, title: String, composer: String, performer: String? = nil,
          performanceDate: String? = nil, audioFile: String, beatMap: BeatMap,
-         isPlaceholder: Bool = false) {
+         concerto: Concerto? = nil, isPlaceholder: Bool = false) {
         self.id = id
         self.title = title
         self.composer = composer
@@ -31,6 +33,7 @@ nonisolated struct Piece: Codable, Identifiable, Equatable, Sendable {
         self.performanceDate = performanceDate
         self.audioFile = audioFile
         self.beatMap = beatMap
+        self.concerto = concerto
         self.isPlaceholder = isPlaceholder
     }
 
@@ -46,6 +49,35 @@ nonisolated struct Piece: Codable, Identifiable, Equatable, Sendable {
         guard let data = try? encoder.encode(self) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
+}
+
+/// 協奏曲的兩軌：用 AI 從原本的錄音分出來，長度和原檔一樣，拍點地圖共用。
+nonisolated struct Concerto: Codable, Equatable, Sendable {
+    /// 獨奏樂器，畫面上顯示，例如 "Piano"。
+    var soloist: String
+    /// 只有獨奏的音檔，例如 "R2-1-opening-solo.m4a"。
+    var soloFile: String
+    /// 只有樂團的音檔，例如 "R2-1-opening-orch.m4a"。
+    var orchestraFile: String
+    /// 樂團從地圖的第幾拍開始需要指揮。之前是獨奏的前奏，自動照原速播；0 = 一開始就指揮。
+    var orchestraEntry: Int = 0
+
+    init(soloist: String, soloFile: String, orchestraFile: String, orchestraEntry: Int = 0) {
+        self.soloist = soloist
+        self.soloFile = soloFile
+        self.orchestraFile = orchestraFile
+        self.orchestraEntry = orchestraEntry
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        soloist = try c.decode(String.self, forKey: .soloist)
+        soloFile = try c.decode(String.self, forKey: .soloFile)
+        orchestraFile = try c.decode(String.self, forKey: .orchestraFile)
+        orchestraEntry = try c.decodeIfPresent(Int.self, forKey: .orchestraEntry) ?? 0
+    }
+
+    var files: [String] { [soloFile, orchestraFile] }
 }
 
 /// 從 App bundle 讀出所有曲目，再加上合成的節拍器。
@@ -72,7 +104,8 @@ nonisolated enum PieceLibrary {
         }
         pieces.append(ClickTrack.piece)
         // 還沒有拍點的音檔：用 120 BPM 的假地圖頂著，方便先播放、再用拍點標記工具標出真的拍點。
-        let used = Set(pieces.map(\.audioFile))
+        // 協奏曲分出來的兩軌不是獨立的曲目。
+        let used = Set(pieces.map(\.audioFile) + pieces.flatMap { $0.concerto?.files ?? [] })
         for url in allResourceURLs(bundle: bundle)
         where audioExtensions.contains(url.pathExtension.lowercased()) && !used.contains(url.lastPathComponent) {
             let name = url.deletingPathExtension().lastPathComponent

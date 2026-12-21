@@ -55,6 +55,12 @@
     "swingsPerBeat": 2
   },
   "composer": "拉赫曼尼諾夫",
+  "concerto": {
+    "orchestraEntry": 0,
+    "orchestraFile": "R2-3-ending-orch.m4a",
+    "soloFile": "R2-3-ending-solo.m4a",
+    "soloist": "Piano"
+  },
   "id": "R2-3-ending",
   "title": "第二號鋼琴協奏曲第三樂章・Ending"
 }

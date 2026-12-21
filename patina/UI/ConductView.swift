@@ -160,6 +160,8 @@ struct ConductView: View {
             return "\(c)…"
         case .paused:
             return "已收拍。再給預備拍，就從停下的地方接下去"
+        case .soloIntro:
+            return "獨奏前奏中，樂團進來前揮兩下預備"
         case .scheduled:
             guard let since = sinceEntry, since >= 0 else { return "下拍！" }
             guard let beat, let map = audio.beatMap else { return "" }

@@ -17,8 +17,11 @@ struct SettingsView: View {
                     }
                     Toggle("Tempo Follow", isOn: $app.followsTempo)
                     Toggle("Dynamics", isOn: $app.followsDynamics)
+                    Toggle("Concerto Mode", isOn: $app.concertoMode)
                 } header: {
                     Text("Conducting")
+                } footer: {
+                    Text("In concertos the soloist keeps their own tempo. Only the orchestra follows you, so stay with the soloist.")
                 }
                 .listRowBackground(Palette.frog)
 

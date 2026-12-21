@@ -9,7 +9,8 @@ enum DebugScreen: String {
         UserDefaults.standard.string(forKey: "screen").flatMap(DebugScreen.init(rawValue:))
     }
 
-    private static let pieceID = "D9-4-epic"
+    /// 哪一段，例如 `-piece R2-1-opening`；省略時是新世界第四樂章。
+    private static var pieceID: String { UserDefaults.standard.string(forKey: "piece") ?? "D9-4-epic" }
 
     var path: [Route] {
         switch self {

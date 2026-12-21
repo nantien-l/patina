@@ -106,7 +106,7 @@ struct PodiumView: View {
             return .handled
         }
         .onAppear {
-            app.prepare(pieceID: pieceID)
+            app.prepare(pieceID: pieceID, concerto: true)
             conductor.countInBeats = app.countInBeats
             conductor.followsTempo = app.followsTempo
             conductor.followsDynamics = app.followsDynamics
@@ -117,6 +117,10 @@ struct PodiumView: View {
         .onChange(of: app.countInBeats) { _, value in conductor.countInBeats = value }
         .onChange(of: app.followsTempo) { _, value in conductor.followsTempo = value }
         .onChange(of: app.followsDynamics) { _, value in conductor.followsDynamics = value }
+        .onChange(of: app.concertoMode) { _, _ in
+            conductor.reset()
+            app.prepare(pieceID: pieceID, concerto: true)
+        }
         .sheet(isPresented: $showsSettings) {
             SettingsView(showsDeveloper: false)
         }
@@ -181,7 +185,7 @@ struct PodiumView: View {
     /// 亮了幾顆預備拍小點（最後一顆是樂團進來的那一下）。
     private var litDots: Int {
         switch conductor.phase {
-        case .ready, .paused: return 0
+        case .ready, .paused, .soloIntro: return 0
         case .countingIn(let count): return count
         case .scheduled(let entry):
             return AudioManager.now() >= entry ? conductor.countInBeats + 1 : conductor.countInBeats
@@ -221,6 +225,7 @@ struct PodiumView: View {
         case .countingIn(let count): return "Count-in \(count)"
         case .scheduled: return "Playing"
         case .paused: return "Cut off"
+        case .soloIntro: return "\(soloist) solo"
         }
     }
 
@@ -229,8 +234,18 @@ struct PodiumView: View {
     private var readout: some View {
         VStack(spacing: 6) {
             switch conductor.phase {
-            case .ready, .paused:
+            case .ready:
+                if let soloist = introSoloist {
+                    Text("Swing once to start the \(soloist.lowercased()) solo")
+                        .font(.footnote)
+                        .tracking(0.8)
+                        .foregroundStyle(Palette.horsehair)
+                        .padding(.top, 10)
+                }
+            case .paused:
                 EmptyView()
+            case .soloIntro:
+                soloIntroReadout
             case .countingIn(let count):
                 Text("\(count)")
                     .font(.serif(size: 48, weight: .light).italic())
@@ -257,6 +272,20 @@ struct PodiumView: View {
                 .monospacedDigit()
                 .foregroundStyle(Palette.horsehair)
                 .shadow(color: .black.opacity(0.8), radius: 6)
+            if audio.isConcerto {
+                // 樂團和獨奏的距離每一刻都在變，不等揮拍才更新。
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    if let lead = audio.orchestraLead {
+                        Text(leadText(lead))
+                            .font(.footnote)
+                            .tracking(0.8)
+                            .monospacedDigit()
+                            .foregroundStyle(abs(lead) < 0.08 ? Palette.goldLight : Palette.horsehair)
+                            .shadow(color: .black.opacity(0.8), radius: 6)
+                    }
+                }
+                .padding(.top, 10)
+            }
             if let offset = conductor.lastOffset {
                 Text(offsetText(offset))
                     .font(.footnote)
@@ -266,6 +295,51 @@ struct PodiumView: View {
                     .padding(.top, 10)
             }
         }
+    }
+
+    /// 獨奏樂器的名字（協奏曲才有）。
+    private var soloist: String { audio.isConcerto ? audio.piece?.concerto?.soloist ?? "Soloist" : "Soloist" }
+
+    /// 還沒開始、這次會先播獨奏前奏時，獨奏樂器的名字。
+    private var introSoloist: String? {
+        guard audio.isConcerto, conductor.finale == nil, audio.pausedAtBeat == nil,
+              let concerto = audio.piece?.concerto, concerto.orchestraEntry > conductor.startBeat else { return nil }
+        return concerto.soloist
+    }
+
+    /// 前奏：獨奏在演奏，樂團快進來時倒數。每一幀重算，倒數才會動。
+    private var soloIntroReadout: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let left = conductor.secondsUntilOrchestra ?? 0
+            VStack(spacing: 6) {
+                if left > Conductor.cueSeconds {
+                    Text("\(soloist) Solo")
+                        .font(.serif(size: 40, weight: .light).italic())
+                        .foregroundStyle(Palette.horsehair)
+                    Text("Listen. The orchestra comes in later.")
+                        .font(.footnote)
+                        .tracking(0.8)
+                        .foregroundStyle(Palette.horsehair)
+                } else {
+                    Text("Orchestra in \(Int(left.rounded(.up)))")
+                        .font(.serif(size: 40, weight: .light).italic())
+                        .foregroundStyle(Palette.goldLight)
+                        .contentTransition(.numericText())
+                    Text("Give two preparatory beats, then bring them in")
+                        .font(.footnote)
+                        .tracking(0.8)
+                        .foregroundStyle(Palette.horsehair)
+                }
+            }
+            .shadow(color: .black.opacity(0.8), radius: 6)
+        }
+    }
+
+    private func leadText(_ lead: Double) -> String {
+        let ms = Int((abs(lead) * 1000).rounded())
+        if ms < 40 { return "With the \(soloist.lowercased())" }
+        return lead > 0 ? "Orchestra \(ms) ms ahead of the \(soloist.lowercased())"
+            : "Orchestra \(ms) ms behind the \(soloist.lowercased())"
     }
 
     private func offsetText(_ offset: Double) -> String {

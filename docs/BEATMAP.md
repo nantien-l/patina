@@ -58,3 +58,18 @@ App 裡的片段代號和檔名都用同一個格式（2026-12-21 起）：
 - 名稱用小寫英文，App 上顯示成首字大寫（`ultra-hard` → Ultra Hard）。
 
 改名前的舊代號記在 `Repertoire.renamedIDs`：舊的演出紀錄、手機裡已標的拍點，打開 App 時會自動換成新代號。`recordings/clips/` 裡的原檔保持你剪的檔名。
+
+## 協奏曲：獨奏和樂團兩軌（`concerto`，可省略）
+
+```json
+"concerto": {
+  "soloist": "Piano",
+  "soloFile": "R2-1-opening-solo.m4a",
+  "orchestraFile": "R2-1-opening-orch.m4a",
+  "orchestraEntry": 38
+}
+```
+
+- 兩軌用 `recordings/separation-tool/separate.py` 從同一個音檔分出來，長度和原檔一樣，拍點地圖共用。
+- 指揮台的協奏曲模式（設定裡可關）：獨奏照錄音原速，只有樂團跟著你變速，畫面顯示樂團比獨奏快或慢多少。
+- `orchestraEntry`：樂團從地圖的第幾拍開始需要指揮。之前是獨奏的前奏，揮一下就照原速播，樂團進來前 6 秒倒數；前奏最後揮的兩下當作預備拍。0 或省略 = 一開始就指揮。

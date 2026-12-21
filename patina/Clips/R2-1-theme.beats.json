@@ -33,6 +33,12 @@
     "pickupStart": 0.0
   },
   "composer": "拉赫曼尼諾夫",
+  "concerto": {
+    "orchestraEntry": 10,
+    "orchestraFile": "R2-1-theme-orch.m4a",
+    "soloFile": "R2-1-theme-solo.m4a",
+    "soloist": "Piano"
+  },
   "id": "R2-1-theme",
   "title": "第二號鋼琴協奏曲第一樂章・Theme"
 }
