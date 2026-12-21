@@ -38,6 +38,19 @@ enum Palette {
     static let oxblood = Color(hex: 0x4A1218)
     /// 深夜藍（琴盒絨布）。
     static let midnight = Color(hex: 0x18243A)
+    /// 藍寶石：協奏曲區與選中的場地。比深夜藍亮、帶一點紫，像琴盒內襯的天鵝絨。
+    static let sapphire = Color(hex: 0x1D3157)
+    static let sapphireLight = Color(hex: 0x2C4A80)
+    static let sapphireDeep = Color(hex: 0x131F38)
+    /// 普魯士藍（琴盒絨布），偏青的深藍。
+    static let prussian = Color(hex: 0x15303F)
+    /// 淡天藍：藍底上的小標、進階區的強調字。
+    static let azure = Color(hex: 0x8DB0E0)
+    /// 赭黃（琴盒絨布），深的橘黃。
+    static let ochre = Color(hex: 0x4A3212)
+    static let ochreLight = Color(hex: 0x6B4A1A)
+    /// 番紅花黃：比漆金亮的橘黃，用在進度、選中標記。
+    static let saffron = Color(hex: 0xE8AE45)
 
     /// 上蠟古琴的琥珀橘琴漆。
     static let varnishLight = Color(hex: 0xF0B36A)

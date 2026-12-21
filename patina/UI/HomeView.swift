@@ -38,10 +38,13 @@ struct HomeView: View {
                 if featured.isEmpty {
                     emptyNote
                 } else {
-                    LazyVGrid(columns: columns(isRegular ? 2 : 1), alignment: .leading, spacing: 16) {
-                        ForEach(featured) { work in
-                            workCard(work)
-                        }
+                    let basic = featured.filter { !$0.isConcerto }
+                    let advanced = featured.filter(\.isConcerto)
+                    if !basic.isEmpty {
+                        section(.basic, works: basic)
+                    }
+                    if !advanced.isEmpty {
+                        section(.advanced, works: advanced)
                     }
                 }
                 if !upcoming.isEmpty {
@@ -129,6 +132,48 @@ struct HomeView: View {
             .lacquerCard()
     }
 
+    // MARK: - 兩區：Basic（交響曲、序曲）和 Advanced（協奏曲）
+
+    private enum Tier {
+        case basic, advanced
+
+        var eyebrow: String { self == .basic ? "Basic" : "Advanced" }
+        var title: String { self == .basic ? "Symphonies & Overtures" : "Concertos" }
+        var note: String {
+            self == .basic
+                ? "The whole orchestra follows your baton."
+                : "The soloist keeps their own tempo. Lead the orchestra and stay with them."
+        }
+        var accent: Color { self == .basic ? Palette.saffron : Palette.azure }
+    }
+
+    private func section(_ tier: Tier, works: [Work]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Capsule().fill(tier.accent).frame(width: 18, height: 3)
+                    Text(tier.eyebrow).smallCapsLabel(color: tier.accent)
+                }
+                Text(tier.title).sectionTitle(size: 24)
+                Text(tier.note)
+                    .font(.footnote)
+                    .foregroundStyle(Palette.oldIvory)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: columns(isRegular ? 2 : 1), alignment: .leading, spacing: 16) {
+                ForEach(works) { work in
+                    workCard(work)
+                }
+            }
+        }
+        .padding(.top, tier == .advanced ? 14 : 0)
+    }
+
+    private func clipLength(_ pieceID: String) -> String? {
+        app.pieces[pieceID].flatMap(ClipInfo.duration(of:)).map(ClipInfo.clock)
+    }
+
     // MARK: - 作品卡
 
     private func workCard(_ work: Work) -> some View {
@@ -187,6 +232,10 @@ struct HomeView: View {
                     Text("\(segments.count) segments")
                         .font(.caption)
                         .foregroundStyle(Palette.oldIvory)
+                } else if let only = segments.first, let length = clipLength(only.pieceID) {
+                    Text(length)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Palette.oldIvory)
                 }
                 Image(systemName: segments.count > 1 && isExpanded ? "chevron.up" : "chevron.right")
                     .font(.caption2.weight(.semibold))
@@ -209,6 +258,11 @@ struct HomeView: View {
                                 .font(.pingFang(size: 15, relativeTo: .subheadline))
                                 .foregroundStyle(Palette.horsehair)
                             Spacer()
+                            if let length = clipLength(segment.pieceID) {
+                                Text(length)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(Palette.oldIvory)
+                            }
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(Palette.oldIvory.opacity(0.7))

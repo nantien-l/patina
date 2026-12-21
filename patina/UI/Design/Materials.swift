@@ -19,6 +19,10 @@ struct Winding: Hashable {
     static let tannhauser = Winding(silk: Palette.pernambucoLight, thread: Palette.goldLight, silkWidth: 3, threadWidth: 1)
     /// 拉赫曼尼諾夫第二號：夜藍絲配銀線。
     static let rach2 = Winding(silk: Palette.midnight, thread: Palette.nickel, silkWidth: 3, threadWidth: 1)
+    /// 藍寶石絲線配番紅花黃。
+    static let sapphire = Winding(silk: Palette.sapphireLight, thread: Palette.saffron, silkWidth: 3, threadWidth: 1)
+    /// 赭黃絲線配漆金。
+    static let ochre = Winding(silk: Palette.ochreLight, thread: Palette.goldLight, silkWidth: 3, threadWidth: 1)
 }
 
 /// 窄窄一條絲線纏繞，加一點高光，看起來像真的絲線繞在圓弓桿上。

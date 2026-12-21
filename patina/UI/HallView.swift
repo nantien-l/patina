@@ -1,31 +1,36 @@
 import SwiftUI
 
-/// 場景選擇：左右滑動挑場地，像在翻建築師的手稿。
+/// 上台前的一頁：先預覽這一段（原速聽一遍、看多長），再挑場地，然後上台。
 struct HallView: View {
     @EnvironmentObject private var app: AppModel
     let pieceID: String
 
-    @State private var selected: Venue?
-
     private var program: Repertoire.Program? { Repertoire.locate(pieceID) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            header
-            Text("Venue")
-                .pageTitle()
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    if let piece = app.pieces[pieceID] {
+                        ClipPreviewCard(audio: app.audio, piece: piece, program: program)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Venue").sectionTitle()
+                        venues
+                    }
+                }
                 .padding(.horizontal, 20)
-
-            venues
-            pageDots
-                .frame(maxWidth: .infinity)
-
-            Spacer(minLength: 12)
+                .padding(.top, 4)
+                .padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             controls
                 .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
         }
-        .padding(.top, 4)
-        .padding(.bottom, 16)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
         .background {
@@ -37,70 +42,47 @@ struct HallView: View {
             .ignoresSafeArea()
         }
         .bareNavigationBar()
-        .onAppear {
-            selected = app.venue
-            app.prepare(pieceID: pieceID)
-        }
-        .onChange(of: selected) { _, venue in
-            if let venue, venue != app.venue { app.venue = venue }
-        }
+        .onAppear { app.prepare(pieceID: pieceID) }
+        .onDisappear { stopPreview() }
+    }
+
+    private func stopPreview() {
+        if app.audio.isPlaying, app.audio.piece?.id == pieceID { app.audio.resetPosition() }
     }
 
     // MARK: - 上方：曲目
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             if let program {
-                Text("\(program.work.title) · \(program.movement.numeral)\(program.segment.label.map { " \($0)" } ?? "")")
+                Text("\(program.work.composer) · \(program.work.title)")
                     .eyebrow()
-                Text(program.movement.tempo)
+                Text(program.work.catalogue)
                     .font(.serif(.callout))
-                    .foregroundStyle(Palette.horsehair)
+                    .foregroundStyle(Palette.oldIvory)
             } else {
                 Text(app.pieces[pieceID]?.title ?? "")
                     .font(.serif(.callout))
                     .foregroundStyle(Palette.horsehair)
             }
         }
-        .padding(.horizontal, 20)
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - 場地卡
+    // MARK: - 場地：全部攤開，兩兩一排，點一下就選
 
     private var venues: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 14) {
-                ForEach(Venue.allCases) { venue in
-                    Button {
-                        withAnimation(.snappy) { selected = venue }
-                    } label: {
-                        VenueCard(venue: venue, isSelected: selected == venue)
-                    }
-                    .buttonStyle(.plain)
-                    .containerRelativeFrame(.horizontal) { length, _ in min(length - 80, 340) }
-                    .id(venue)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $selected)
-        .contentMargins(.horizontal, 20, for: .scrollContent)
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-    }
-
-    private var pageDots: some View {
-        HStack(spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 2),
+                  spacing: 12) {
             ForEach(Venue.allCases) { venue in
-                Capsule()
-                    .fill(selected == venue ? Palette.gold : Palette.horsehair.opacity(0.3))
-                    .frame(width: selected == venue ? 18 : 6, height: 6)
+                Button {
+                    withAnimation(.snappy) { app.venue = venue }
+                } label: {
+                    VenueCard(venue: venue, isSelected: app.venue == venue)
+                }
+                .buttonStyle(.plain)
             }
         }
-        .animation(.snappy, value: selected)
-        .accessibilityHidden(true)
     }
 
     // MARK: - 下方：起奏設定與上台
@@ -115,7 +97,7 @@ struct HallView: View {
                         Text(countInLabel).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(GlassCapsuleStyle())
-                    
+
                     Button {
                         app.followsTempo.toggle()
                     } label: {
@@ -125,6 +107,7 @@ struct HallView: View {
                 }
             }
             Button {
+                stopPreview()
                 app.path.append(.podium(pieceID: pieceID))
             } label: {
                 Text("Start").frame(maxWidth: .infinity)
@@ -142,6 +125,102 @@ struct HallView: View {
     }
 }
 
+// MARK: - 預覽卡
+
+/// 這一段是哪裡、多長，按一下用原速、完整混音聽一遍。
+private struct ClipPreviewCard: View {
+    @ObservedObject var audio: AudioManager
+    let piece: Piece
+    let program: Repertoire.Program?
+
+    private var isPlaying: Bool { audio.isPlaying && audio.piece?.id == piece.id }
+    private var duration: Double { ClipInfo.duration(of: piece) ?? 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Preview").smallCapsLabel(color: Palette.azure)
+                Text(title)
+                    .font(.pingFang(size: 26, weight: .light, relativeTo: .title))
+                    .tracking(1.0)
+                    .foregroundStyle(Palette.horsehair)
+                if let program {
+                    Text("\(program.movement.numeral) \(program.movement.tempo)")
+                        .font(.serif(.subheadline).italic())
+                        .foregroundStyle(Palette.oldIvory)
+                }
+            }
+            HStack(spacing: 8) {
+                fact(ClipInfo.clock(duration), "clock")
+                if let bars = ClipInfo.bars(of: piece) { fact("\(bars) bars", "music.note") }
+                if let soloist = piece.concerto?.soloist { fact("\(soloist) solo", "pianokeys") }
+            }
+            HStack(spacing: 14) {
+                Button(action: toggle) {
+                    Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.onGold)
+                        .frame(width: 42, height: 42)
+                        .background(Circle().fill(Palette.saffron))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isPlaying ? "Stop preview" : "Play preview")
+                TimelineView(.animation(paused: !isPlaying)) { _ in
+                    let elapsed = isPlaying ? min(audio.audibleSourceTime ?? 0, duration) : 0
+                    VStack(alignment: .leading, spacing: 6) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Palette.horsehair.opacity(0.14))
+                                Capsule().fill(Palette.saffron)
+                                    .frame(width: duration > 0 ? geo.size.width * elapsed / duration : 0)
+                            }
+                        }
+                        .frame(height: 4)
+                        HStack {
+                            Text(ClipInfo.clock(elapsed))
+                            Spacer()
+                            Text(ClipInfo.clock(duration))
+                        }
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Palette.oldIvory)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lacquerCard(cornerRadius: 24, fill: program?.work.cloth ?? Palette.frog)
+    }
+
+    private var title: String {
+        guard let program else { return piece.title }
+        return program.segment.label ?? program.movement.name
+    }
+
+    private func fact(_ text: String, _ symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.caption)
+            .foregroundStyle(Palette.horsehair.opacity(0.85))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Palette.ebony.opacity(0.35)))
+    }
+
+    /// 原速、原本的混音、不加節拍器，從頭播到尾。
+    private func toggle() {
+        if isPlaying {
+            audio.resetPosition()
+            return
+        }
+        audio.clicksEnabled = false
+        audio.playbackRate = 1
+        audio.fadeMusic(to: 1, over: 0)
+        audio.play(fromSourceTime: 0)
+    }
+}
+
 // MARK: - 場地卡
 
 private struct VenueCard: View {
@@ -149,35 +228,46 @@ private struct VenueCard: View {
     let isSelected: Bool
 
     var body: some View {
-        VStack(alignment: .center, spacing: 16) {
-            VenueSketch(venue: venue, ink: isSelected ? Palette.horsehair : Palette.horsehair.opacity(0.7))
+        VStack(alignment: .center, spacing: 6) {
+            VenueSketch(venue: venue, ink: isSelected ? Palette.horsehair : Palette.horsehair.opacity(0.6))
                 .aspectRatio(266 / 230, contentMode: .fit)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: 62)
             Text(venue.name)
-                .font(.pingFang(size: 24, weight: .light, relativeTo: .title2))
-                .tracking(1.0)
+                .font(.pingFang(size: 18, weight: .light, relativeTo: .headline))
+                .tracking(0.8)
                 .foregroundStyle(Palette.horsehair)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(venue.blurb)
+                .font(.caption)
+                .foregroundStyle(isSelected ? Palette.azure : Palette.oldIvory)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
-        .padding(.bottom, 24)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 12)
         .background {
-            // 選中的場地：深蘇木上一層漆；其他的是一般的上漆面板
-            LinearGradient(colors: [Palette.pernambucoLight, Palette.pernambucoDeep],
+            // 選中的場地：一層藍寶石漆；其他的是一般的上漆面板
+            LinearGradient(colors: [Palette.sapphireLight, Palette.sapphireDeep],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
                 .opacity(isSelected ? 1 : 0)
         }
-        .lacquerCard(cornerRadius: 28)
+        .lacquerCard(cornerRadius: 22)
+        .overlay(alignment: .topTrailing) {
+            if isSelected {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.body)
+                    .foregroundStyle(Palette.saffron)
+                    .padding(10)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
         .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Palette.gold.opacity(isSelected ? 0.55 : 0), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Palette.saffron.opacity(isSelected ? 0.6 : 0), lineWidth: 1)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(venue.name))
+        .accessibilityLabel(Text("\(venue.name), \(venue.blurb)"))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
@@ -196,7 +286,7 @@ private struct VenueSketch: View {
                 context.stroke(line.path, with: .color(ink.opacity(line.opacity)),
                                style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
             }
-            if venue == .concertHall {
+            if venue == .concertHall || venue == .openAir {
                 // 指揮台上的一顆珍珠：就是你
                 context.fill(Path(ellipseIn: CGRect(x: 130, y: 89, width: 6, height: 6)),
                              with: .color(Palette.pearl))
@@ -214,6 +304,8 @@ private struct VenueSketch: View {
         switch venue {
         case .concertHall: return hall
         case .cathedral: return cathedral
+        case .openAir: return openAir
+        case .cistern: return cistern
         }
     }
 
@@ -298,31 +390,117 @@ private struct VenueSketch: View {
         result.append(Line(path: floor, opacity: 0.3))
         return result
     }
+
+    private var openAir: [Line] {
+        var result: [Line] = []
+        // 露天音樂台的貝殼頂：一圈圈往內縮的半圓拱
+        for (i, inset) in [0.0, 14, 28, 42].enumerated() {
+            var shell = Path()
+            shell.move(to: CGPoint(x: 40 + inset, y: 128))
+            shell.addQuadCurve(to: CGPoint(x: 226 - inset, y: 128),
+                               control: CGPoint(x: 133, y: 10 + inset * 1.6))
+            result.append(Line(path: shell, opacity: 0.85 - Double(i) * 0.17))
+        }
+        // 舞台地板
+        var stage = Path()
+        stage.move(to: CGPoint(x: 32, y: 128))
+        stage.addLine(to: CGPoint(x: 234, y: 128))
+        result.append(Line(path: stage, opacity: 0.8))
+        // 指揮台的光圈
+        result.append(Line(path: Path(ellipseIn: CGRect(x: 119, y: 78, width: 28, height: 28)), opacity: 0.35))
+        // 月亮（細細的弦月）
+        // 外圈從左上繞過右邊到左下，內圈往右鼓一點再接回去
+        var moon = Path()
+        let outer = stride(from: 60.0, through: 300, by: 10).map {
+            CGPoint(x: 226 - 12 * cos($0 * .pi / 180), y: 28 - 12 * sin($0 * .pi / 180))
+        }
+        moon.addLines(outer)
+        moon.addQuadCurve(to: outer[0], control: CGPoint(x: 231, y: 28))
+        result.append(Line(path: moon, opacity: 0.7))
+        // 星星
+        var stars = Path()
+        for (x, y) in [(28.0, 22.0), (62, 40), (20, 70), (190, 14), (246, 64), (160, 6), (96, 12)] {
+            stars.move(to: CGPoint(x: x - 2.5, y: y))
+            stars.addLine(to: CGPoint(x: x + 2.5, y: y))
+            stars.move(to: CGPoint(x: x, y: y - 2.5))
+            stars.addLine(to: CGPoint(x: x, y: y + 2.5))
+        }
+        result.append(Line(path: stars, opacity: 0.5))
+        // 草地上的觀眾：越遠越淡的弧線
+        let rows: [(y: CGFloat, control: CGFloat, opacity: Double)] = [
+            (152, 142, 0.5), (172, 160, 0.38), (194, 180, 0.28), (218, 202, 0.18),
+        ]
+        for row in rows {
+            var lawn = Path()
+            lawn.move(to: CGPoint(x: 0, y: row.y))
+            lawn.addQuadCurve(to: CGPoint(x: 266, y: row.y), control: CGPoint(x: 133, y: row.control))
+            result.append(Line(path: lawn, opacity: row.opacity))
+        }
+        return result
+    }
+
+    private var cistern: [Line] {
+        var result: [Line] = []
+        // 後排的柱廊（小、淡）
+        let back: [CGFloat] = [53, 106, 160, 213]
+        var backColumns = Path()
+        for x in back {
+            backColumns.move(to: CGPoint(x: x, y: 84))
+            backColumns.addLine(to: CGPoint(x: x, y: 150))
+        }
+        for (a, b) in zip(back, back.dropFirst()) {
+            backColumns.move(to: CGPoint(x: a, y: 84))
+            backColumns.addQuadCurve(to: CGPoint(x: b, y: 84), control: CGPoint(x: (a + b) / 2, y: 56))
+        }
+        result.append(Line(path: backColumns, opacity: 0.3))
+        // 前排的柱廊
+        let front: [CGFloat] = [20, 77, 133, 189, 246]
+        var frontColumns = Path()
+        for x in front {
+            frontColumns.move(to: CGPoint(x: x, y: 64))
+            frontColumns.addLine(to: CGPoint(x: x, y: 168))
+            // 柱頭
+            frontColumns.move(to: CGPoint(x: x - 6, y: 64))
+            frontColumns.addLine(to: CGPoint(x: x + 6, y: 64))
+        }
+        for (a, b) in zip(front, front.dropFirst()) {
+            frontColumns.move(to: CGPoint(x: a, y: 64))
+            frontColumns.addQuadCurve(to: CGPoint(x: b, y: 64), control: CGPoint(x: (a + b) / 2, y: 20))
+        }
+        result.append(Line(path: frontColumns, opacity: 0.8))
+        // 水面
+        var water = Path()
+        water.move(to: CGPoint(x: 0, y: 168))
+        water.addLine(to: CGPoint(x: 266, y: 168))
+        result.append(Line(path: water, opacity: 0.6))
+        // 倒影：柱子在水裡斷斷續續
+        var reflections = Path()
+        for x in front {
+            for y in stride(from: 176.0, to: 224, by: 10) {
+                reflections.move(to: CGPoint(x: x, y: y))
+                reflections.addLine(to: CGPoint(x: x, y: y + 5))
+            }
+        }
+        result.append(Line(path: reflections, opacity: 0.22))
+        // 漣漪
+        var ripples = Path()
+        for (x, y, w) in [(40.0, 186.0, 22.0), (150, 198, 30), (90, 212, 18), (210, 206, 24)] {
+            ripples.move(to: CGPoint(x: x, y: y))
+            ripples.addLine(to: CGPoint(x: x + w, y: y))
+        }
+        result.append(Line(path: ripples, opacity: 0.25))
+        return result
+    }
 }
 
 #if DEBUG
-#Preview("場地卡・標準") {
-    ScrollView {
-        VStack(spacing: 20) {
-            VenueCard(venue: .concertHall, isSelected: true)
-                .frame(width: 280)
-            VenueCard(venue: .cathedral, isSelected: false)
-                .frame(width: 280)
+#Preview("場地卡") {
+    LazyVGrid(columns: [GridItem(), GridItem()]) {
+        ForEach(Venue.allCases) { venue in
+            VenueCard(venue: venue, isSelected: venue == .concertHall)
         }
-        .padding()
     }
-}
-
-#Preview("場地卡・放大") {
-    ScrollView {
-        VStack(spacing: 20) {
-            VenueCard(venue: .concertHall, isSelected: true)
-                .frame(width: 280)
-            VenueCard(venue: .cathedral, isSelected: false)
-                .frame(width: 280)
-        }
-        .padding()
-    }
-    .environment(\.dynamicTypeSize, .accessibility1)
+    .padding()
+    .background(EbonyBackground())
 }
 #endif

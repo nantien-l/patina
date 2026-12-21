@@ -18,6 +18,9 @@ struct Work: Identifiable, Hashable {
     /// 演出單位；曲目 json 沒寫時用這個。
     let performer: String?
     let movements: [Movement]
+
+    /// 協奏曲：首頁放在 Advanced 區，因為要跟上不等你的獨奏家。
+    var isConcerto: Bool { catalogue.contains("Concerto") }
 }
 
 struct Movement: Identifiable, Hashable {
@@ -91,7 +94,7 @@ enum Repertoire {
              ]),
         Work(id: "tannhauser", composer: "Wagner", title: "Tannhäuser",
              catalogue: "Overture, WWV 70", shortCatalogue: "Overture · WWV 70",
-             winding: .tannhauser, cloth: Palette.pernambuco, performer: ntuso,
+             winding: .ochre, cloth: Palette.ochre, performer: ntuso,
              movements: [
                 Movement(numeral: "Ov.", tempo: "Andante maestoso – Allegro", name: "Overture", segments: [
                     Segment(pieceID: "W-beginning", label: "Beginning"),
@@ -118,7 +121,7 @@ enum Repertoire {
              ]),
         Work(id: "rach3", composer: "Rachmaninoff", title: "Rach 3",
              catalogue: "Piano Concerto No. 3 in D minor, Op. 30", shortCatalogue: "No. 3 · Op. 30",
-             winding: .rach2, cloth: Palette.oxblood, performer: ntuso,
+             winding: .sapphire, cloth: Palette.sapphire, performer: ntuso,
              movements: [
                 Movement(numeral: "I.", tempo: "Allegro ma non tanto", name: "1st Movement", segments: [
                     Segment(pieceID: "R3-1-opening", label: "Opening"),
@@ -153,7 +156,7 @@ enum Repertoire {
              ]),
         Work(id: "overture1812", composer: "Tchaikovsky", title: "1812 Overture",
              catalogue: "Festival Overture, Op. 49", shortCatalogue: "Op. 49",
-             winding: .tannhauser, cloth: Palette.pernambuco, performer: ntuso,
+             winding: .sapphire, cloth: Palette.prussian, performer: ntuso,
              movements: [
                 Movement(numeral: "Ov.", tempo: "Largo – Allegro giusto", name: "Overture", segments: [
                     Segment(pieceID: "1812-opening", label: "Opening"),

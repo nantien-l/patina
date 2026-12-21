@@ -1,10 +1,20 @@
 import SwiftUI
 
-/// 設定：起奏方式、跟著我變速、場地、致謝；首頁進來的才有「開發者」工具。
+/// 設定：起奏方式、跟著我變速、場地、錄音來源；首頁進來的才有「開發者」工具。
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     var showsDeveloper: Bool
+
+    /// 有音檔的作品數（不算節拍器）。
+    private var availableWorks: Int {
+        Repertoire.works.filter { $0.id != "tempotest" && app.isAvailable($0) }.count
+    }
+
+    /// 有音檔的片段數（不算節拍器）。
+    private var availableClips: Int {
+        app.pieces.keys.filter { $0 != ClickTrack.piece.id }.count
+    }
 
     var body: some View {
         NavigationStack {
@@ -35,10 +45,11 @@ struct SettingsView: View {
                 .listRowBackground(Palette.frog)
 
                 Section {
-                    LabeledContent("Performer", value: Repertoire.ntuso)
-                    LabeledContent("Work", value: "Dvořák Symphony No. 9")
+                    LabeledContent("Orchestra", value: Repertoire.ntuso)
+                    LabeledContent("Works", value: "\(availableWorks)")
+                    LabeledContent("Clips", value: "\(availableClips)")
                 } header: {
-                    Text("Performance Info")
+                    Text("Recordings")
                 }
                 .listRowBackground(Palette.frog)
 
