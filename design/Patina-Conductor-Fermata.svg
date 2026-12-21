@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 1024 1024"
+     role="img"
+     aria-labelledby="title desc">
+  <title id="title">Patina conductor fermata</title>
+  <desc id="desc">A calligraphic conducting gesture that falls to an ictus and rebounds into a fermata above one dot.</desc>
+
+  <defs>
+    <!-- ACSOR-family ivory: keep the silhouette intact; these stops may be recolored freely. -->
+    <linearGradient id="ivoryRibbon" x1="0.18" y1="0.08" x2="0.82" y2="0.92">
+      <stop offset="0" stop-color="#F8E7E0"/>
+      <stop offset="0.46" stop-color="#EBC9BE"/>
+      <stop offset="1" stop-color="#D8A89B"/>
+    </linearGradient>
+
+  </defs>
+
+  <!--
+    One continuous gesture:
+    preparation (high left) -> ictus (low junction) -> rebound / fermata (right).
+    The second closed subpath is a transparent fold cut into the tall stroke.
+  -->
+  <path
+    fill="url(#ivoryRibbon)"
+    fill-rule="evenodd"
+    stroke="#8A4942"
+    stroke-opacity="0.24"
+    stroke-width="3"
+    stroke-linejoin="round"
+    d="
+      M 286 96
+      C 385 176, 397 327, 354 526
+      C 331 635, 332 715, 378 786
+      C 384 796, 390 803, 397 809
+      C 407 791, 417 774, 430 755
+      C 518 626, 618 551, 714 552
+      C 804 553, 877 596, 946 661
+      C 866 620, 794 590, 720 592
+      C 615 596, 516 669, 418 808
+      C 404 828, 380 830, 364 812
+      C 327 770, 310 720, 316 654
+      C 326 541, 353 422, 347 313
+      C 342 214, 320 143, 286 96
+      Z
+
+      M 296 119
+      C 337 176, 353 247, 347 329
+      C 331 244, 311 172, 296 119
+      Z"/>
+
+  <!-- Restrained top-edge light; no glow or drop shadow. -->
+  <path
+    d="
+      M 288 99
+      C 370 181, 377 324, 340 519
+      C 320 626, 322 717, 365 791
+      M 399 807
+      C 501 641, 613 565, 716 565
+      C 799 565, 870 601, 932 653"
+    fill="none"
+    stroke="#FFF5F1"
+    stroke-opacity="0.46"
+    stroke-width="4"
+    stroke-linecap="round"/>
+
+  <!-- One fermata dot, optically centered beneath the rebound arch. -->
+  <circle cx="701" cy="690" r="50"
+          fill="#E2D8C3"
+          stroke="#8A4942"
+          stroke-opacity="0.22"
+          stroke-width="3"/>
+</svg>
