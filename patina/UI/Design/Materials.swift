@@ -301,29 +301,31 @@ private struct ViolinVarnishButton: View {
     let height: CGFloat
     @Environment(\.isEnabled) private var isEnabled
 
+    /// 深蘇木（做琴弓的木頭）上一層漆，漆金細邊和漆金字。不用亮橘色，免得像玩具。
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         configuration.label
-            .font(.headline)
-            .tracking(1.4)
-            .foregroundStyle(Palette.onVarnish)
+            .font(.pingFang(size: 17, weight: .regular, relativeTo: .headline))
+            .tracking(3)
+            .textCase(.uppercase)
+            .foregroundStyle(Palette.goldLight)
             .padding(.horizontal, 26)
             .frame(minHeight: height)
-            .background { VarnishedWood() }
-            .clipShape(Capsule())
+            .background {
+                LinearGradient(colors: [Palette.pernambucoLight, Palette.pernambuco, Palette.pernambucoDeep],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .clipShape(shape)
             .overlay(
-                Capsule().strokeBorder(
-                    LinearGradient(stops: [
-                        .init(color: Color(hex: 0xFFF0CE).opacity(0.38), location: 0),
-                        .init(color: .clear, location: 0.5),
-                        .init(color: Palette.varnishDeep.opacity(0.18), location: 1)
-                    ],
-                    startPoint: .top, endPoint: .bottom),
+                shape.strokeBorder(
+                    LinearGradient(colors: [Palette.goldLight.opacity(0.55), Palette.gold.opacity(0.18)],
+                                   startPoint: .top, endPoint: .bottom),
                     lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
-            .contentShape(Capsule())
-            .brightness(configuration.isPressed ? -0.06 : 0)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
+            .contentShape(shape)
+            .brightness(configuration.isPressed ? 0.05 : 0)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(isEnabled ? 1 : 0.4)
             .animation(.spring(duration: 0.25), value: configuration.isPressed)
     }

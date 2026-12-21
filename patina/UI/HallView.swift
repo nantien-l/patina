@@ -157,11 +157,14 @@ private struct ClipPreviewCard: View {
             }
             HStack(spacing: 14) {
                 Button(action: toggle) {
+                    // 漆金細圈，裡面透一點黑檀，和卡片的絨布色搭在一起
                     Image(systemName: isPlaying ? "stop.fill" : "play.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Palette.onGold)
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(Palette.goldLight)
+                        .offset(x: isPlaying ? 0 : 1.5)
                         .frame(width: 42, height: 42)
-                        .background(Circle().fill(Palette.saffron))
+                        .background(Circle().fill(Palette.ebony.opacity(0.35)))
+                        .overlay(Circle().strokeBorder(Palette.goldLight.opacity(0.6), lineWidth: 1))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -172,7 +175,7 @@ private struct ClipPreviewCard: View {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Palette.horsehair.opacity(0.14))
-                                Capsule().fill(Palette.saffron)
+                                Capsule().fill(Palette.goldLight)
                                     .frame(width: duration > 0 ? geo.size.width * elapsed / duration : 0)
                             }
                         }
