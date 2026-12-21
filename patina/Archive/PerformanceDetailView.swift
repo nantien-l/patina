@@ -93,7 +93,7 @@ struct PerformanceDetailView: View {
     private var videoSection: some View {
         if let player, let url = entry.videoURL {
             VStack(spacing: 12) {
-                VideoPlayer(player: player)
+                FullScreenCapablePlayer(player: player)
                     .aspectRatio(9 / 19.5, contentMode: .fit)
                     .frame(maxHeight: 560)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -478,3 +478,29 @@ private extension View {
         .chartLegend(position: .top, alignment: .leading)
     }
 }
+
+/// 系統的播放器畫面（AVPlayerViewController）：有全螢幕按鈕，也能雙指放大到全螢幕。
+/// SwiftUI 的 `VideoPlayer` 沒有全螢幕，所以這裡包一層。
+#if canImport(UIKit)
+private struct FullScreenCapablePlayer: UIViewControllerRepresentable {
+    let player: AVPlayer
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.videoGravity = .resizeAspect
+        controller.entersFullScreenWhenPlaybackBegins = false
+        controller.exitsFullScreenWhenPlaybackEnds = false
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player { controller.player = player }
+    }
+}
+#else
+private struct FullScreenCapablePlayer: View {
+    let player: AVPlayer
+    var body: some View { VideoPlayer(player: player) }
+}
+#endif

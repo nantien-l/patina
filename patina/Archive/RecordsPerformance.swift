@@ -18,7 +18,8 @@ private struct RecordsPerformance: ViewModifier {
     @StateObject private var recorder = PerformanceRecorder()
     @StateObject private var video = PerformanceVideoRecorder()
     /// 開著：錄影，曲終自動存進檔案館。關著時還是會在記憶體裡記（動畫回放要用），只是不存。
-    @AppStorage("recordsToArchive") private var armed = false
+    /// 每次進指揮台都是關的，要錄自己按 REC（不記住上次的選擇，免得一進來就跳錄影權限）。
+    @State private var armed = false
     @State private var newRecord = false
     /// 這次曲終存好的那筆；影片錄完後補上檔名。
     @State private var savedEntry: PerformanceEntry?
