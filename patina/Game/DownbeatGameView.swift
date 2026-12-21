@@ -19,7 +19,7 @@ struct DownbeatTab: View {
 
 // MARK: - 選曲
 
-/// 選曲：一張卡一段音樂，標出多長、幾小節、你的最佳正確率。
+/// 選曲：一張卡一段音樂，只寫曲名和哪一段；玩過的在右邊留一個最佳正確率。
 /// 和首頁一樣用 Basic／Advanced 切換：交響曲放 Basic，協奏曲（要從鋼琴底下聽出樂團的第一拍）放 Advanced。
 struct DownbeatPickerView: View {
     @EnvironmentObject private var app: AppModel
@@ -28,51 +28,50 @@ struct DownbeatPickerView: View {
     /// 和首頁同一個 Basic／Advanced 選擇。
     @AppStorage(Tier.storageKey) private var tier: Tier = .basic
 
-    private struct WorkGroup: Identifiable {
-        let work: Work
-        let entries: [(program: Repertoire.Program, piece: Piece)]
-        var id: String { work.id }
+    private struct Entry: Identifiable {
+        let program: Repertoire.Program
+        let piece: Piece
+        var id: String { piece.id }
     }
 
-    private var groups: [WorkGroup] {
-        let playable = Set(app.gamePieces.map(\.id))
-        return Repertoire.works.compactMap { work in
-            let entries = work.movements.flatMap(\.segments)
-                .filter { playable.contains($0.pieceID) }
-                .compactMap { segment -> (program: Repertoire.Program, piece: Piece)? in
-                    guard let program = Repertoire.locate(segment.pieceID),
-                          let piece = app.pieces[segment.pieceID] else { return nil }
-                    return (program, piece)
-                }
-            return entries.isEmpty ? nil : WorkGroup(work: work, entries: entries)
+    /// 能玩的片段，照節目單順序。
+    private var entries: [Entry] {
+        app.gamePieces.compactMap { piece in
+            Repertoire.locate(piece.id).map { Entry(program: $0, piece: piece) }
         }
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Mini Game").eyebrow()
                     Text("Downbeat").pageTitle()
-                    Text("Swing on beat one of every bar, by ear. No grid. Pick a piece to begin.")
+                    Text("Swing on beat one of every bar, by ear.")
                         .font(.serif(.body))
                         .foregroundStyle(Palette.oldIvory)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                let all = groups
+                let all = entries
                 if all.isEmpty {
-                    Text("No pieces with hand-tapped downbeats yet.")
-                        .font(.footnote)
+                    Text("No pieces yet.")
+                        .font(.serif(.body))
                         .foregroundStyle(Palette.oldIvory)
-                        .padding(20)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .lacquerCard()
-                }
-                if !all.isEmpty {
+                } else {
                     TierPicker(selection: $tier)
-                    section(note: tier == .basic ? "Beat one of every bar"
-                                                 : "Find the orchestra under the piano",
-                            all.filter { tier.contains($0.work) })
+                    let shown = all.filter { tier.contains($0.program.work) }
+                    if shown.isEmpty {
+                        Text("No pieces here yet.")
+                            .font(.serif(.body))
+                            .foregroundStyle(Palette.oldIvory)
+                            .padding(.leading, 4)
+                    }
+                    VStack(spacing: 10) {
+                        ForEach(shown) { entry in
+                            NavigationLink(value: entry.piece.id) {
+                                row(entry.program, entry.piece)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 20)
@@ -88,68 +87,26 @@ struct DownbeatPickerView: View {
         .onAppear { refresh += 1 }
     }
 
-    @ViewBuilder
-    private func section(note: String, _ groups: [WorkGroup]) -> some View {
-        if !groups.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(note).smallCapsLabel(size: 10, color: Palette.faint)
-                    .padding(.leading, 4)
-                ForEach(groups) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("\(group.work.composer) · \(group.work.title)").smallCapsLabel()
-                            .padding(.leading, 4)
-                        ForEach(group.entries, id: \.piece.id) { entry in
-                            NavigationLink(value: entry.piece.id) {
-                                row(entry.program, entry.piece)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-        } else {
-            Text("No pieces here yet.")
-                .font(.footnote)
-                .foregroundStyle(Palette.oldIvory)
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .lacquerCard()
-        }
-    }
-
     private func row(_ program: Repertoire.Program, _ piece: Piece) -> some View {
-        let round = DownbeatRound(map: piece.beatMap, meter: DownbeatMeter.meter(for: piece))
-        let best = DownbeatBest.accuracy(for: piece.id)
-        return HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(program.segment.label ?? program.movement.name).sectionTitle(size: 19)
-                Text("\(program.movement.numeral) \(program.movement.tempo)")
+                Text(program.work.title).sectionTitle(size: 21)
+                Text("\(program.movement.numeral) \(program.segment.label ?? program.movement.name)")
                     .font(.serif(.footnote))
                     .foregroundStyle(Palette.oldIvory)
                     .lineLimit(1)
-                Text("\(DownbeatFormat.duration(piece.beatMap.beats.last ?? 0)) · \(round.barCount) bars")
-                    .smallCapsLabel(size: 10, color: Palette.faint)
-                    .monospacedDigit()
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                if let best {
-                    Text(DownbeatFormat.percent(best))
-                        .font(.serif(size: 24, weight: .light))
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.goldLight)
-                    Text("Best").smallCapsLabel(size: 9, color: Palette.gold)
-                } else {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Palette.gold)
-                        .frame(width: 36, height: 36)
-                        .overlay(Circle().strokeBorder(Palette.gold.opacity(0.5), lineWidth: 1))
-                }
+            if let best = DownbeatBest.accuracy(for: piece.id) {
+                Text(DownbeatFormat.percent(best))
+                    .font(.serif(size: 20, weight: .light))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.oldIvory)
+                    .accessibilityLabel("Best \(DownbeatFormat.percent(best))")
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .lacquerCard(cornerRadius: 18)
         .contentShape(Rectangle())
@@ -158,31 +115,22 @@ struct DownbeatPickerView: View {
 }
 
 nonisolated enum DownbeatFormat {
-    static func duration(_ seconds: Double) -> String {
-        let s = max(Int(seconds.rounded()), 0)
-        return String(format: "%d:%02d", s / 60, s % 60)
-    }
-
     static func percent(_ value: Double) -> String {
         "\(Int((value * 100).rounded()))%"
-    }
-
-    /// 平均早晚，例如「12 ms late」。
-    static func offset(_ seconds: Double) -> String {
-        let ms = Int((abs(seconds) * 1000).rounded())
-        if ms < 5 { return "Dead on" }
-        return "\(ms) ms \(seconds < 0 ? "early" : "late")"
     }
 }
 
 // MARK: - 一局
 
 /// 一首的遊戲畫面：音樂照常播，你只能揮在每小節的第 1 拍。揮錯不停，播完給正確率。
+/// 畫面只留一個大數字（揮中幾個）、一閃而過的短評，和跑道。
 /// 真機揮手機；模擬器點畫面或按空白鍵。
 struct DownbeatGameView: View {
     @StateObject private var game: DownbeatGame
     @Environment(\.dismiss) private var dismiss
     @State private var isTouching = false
+    /// 短評只亮一下就淡掉。
+    @State private var showsFeedback = false
     @FocusState private var focused: Bool
 
     init(audio: AudioManager, piece: Piece) {
@@ -191,24 +139,41 @@ struct DownbeatGameView: View {
 
     private var program: Repertoire.Program? { Repertoire.locate(game.piece.id) }
 
+    /// 例如「New World · Introduction」。
+    private var pieceTitle: String {
+        guard let program else { return game.piece.title }
+        return [program.work.title, program.segment.label ?? program.movement.name].joined(separator: " · ")
+    }
+
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                header
-                Spacer(minLength: 12)
-                scoreBlock
-                    .opacity(game.stage == .playing ? 1 : 0)
-                Spacer(minLength: 12)
+                Text(pieceTitle)
+                    .font(.serif(.footnote))
+                    .foregroundStyle(Palette.oldIvory)
+                    .padding(.top, 8)
+                Spacer()
+                VStack(spacing: 6) {
+                    Text("\(game.round.hits)")
+                        .font(.serif(size: 120, weight: .light))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.horsehair)
+                        .contentTransition(.numericText(value: Double(game.round.hits)))
+                        .animation(.snappy, value: game.round.hits)
+                    Text(game.feedback ?? " ")
+                        .font(.serif(.body))
+                        .foregroundStyle(feedbackColor)
+                        .opacity(showsFeedback ? 1 : 0)
+                        .animation(.easeOut(duration: showsFeedback ? 0.08 : 0.5), value: showsFeedback)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer()
                 DownbeatLane(game: game)
                     .frame(height: 150)
-                    .opacity(game.stage == .playing ? 1 : 0)
-                Text(game.detector.isMotionAvailable ? "Swing the phone on beat one" : "Tap or press Space on beat one")
-                    .smallCapsLabel(size: 10, color: Palette.faint)
-                    .padding(.top, 18)
-                    .opacity(game.stage == .playing ? 1 : 0)
-                Spacer(minLength: 24)
+                Spacer()
             }
             .padding(.horizontal, 20)
+            .opacity(game.stage == .playing ? 1 : 0)
             .contentShape(Rectangle())
             .gesture(swing)
 
@@ -231,6 +196,12 @@ struct DownbeatGameView: View {
             game.tap()
             return .handled
         }
+        .task(id: game.feedbackCount) {
+            guard game.feedback != nil else { return }
+            showsFeedback = true
+            try? await Task.sleep(for: .seconds(0.7))
+            if !Task.isCancelled { showsFeedback = false }
+        }
         .onAppear {
             game.appear()
             focused = true
@@ -248,91 +219,37 @@ struct DownbeatGameView: View {
             .onEnded { _ in isTouching = false }
     }
 
-    // MARK: - 上方：曲目
-
-    private var header: some View {
-        VStack(spacing: 4) {
-            Text("Downbeat").eyebrow()
-            if let program {
-                Text(program.work.title).sectionTitle(size: 20)
-                Text("\(program.movement.numeral) \(program.movement.tempo)\(program.segment.label.map { " · \($0)" } ?? "")")
-                    .font(.serif(.footnote))
-                    .foregroundStyle(Palette.oldIvory)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding(.top, 4)
-    }
-
-    // MARK: - 演奏中：揮中幾個、即時正確率、短評
-
-    private var scoreBlock: some View {
-        VStack(spacing: 8) {
-            Text("\(game.round.hits)")
-                .font(.serif(size: 104, weight: .light))
-                .monospacedDigit()
-                .foregroundStyle(Palette.horsehair)
-                .contentTransition(.numericText(value: Double(game.round.hits)))
-                .animation(.snappy, value: game.round.hits)
-            Text(game.round.accuracy.map { "\(DownbeatFormat.percent($0)) accuracy" } ?? "Warm-up")
-                .smallCapsLabel(size: 11, color: Palette.gold)
-                .monospacedDigit()
-            ZStack {
-                if let feedback = game.feedback {
-                    Text(feedback)
-                        .smallCapsLabel(size: 12, color: feedbackColor(feedback))
-                        .id(game.feedbackCount)
-                        .transition(.asymmetric(insertion: .scale(scale: 1.25).combined(with: .opacity),
-                                                removal: .opacity))
-                } else {
-                    Text("Beat one only").smallCapsLabel(size: 12)
-                }
-            }
-            .frame(height: 40)
-            .animation(.snappy(duration: 0.25), value: game.feedbackCount)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func feedbackColor(_ text: String) -> Color {
+    private var feedbackColor: Color {
+        guard let text = game.feedback else { return Palette.horsehair }
         if text.contains("Perfect") || text.contains("Good") { return Palette.goldLight }
-        if text.hasPrefix("Warm-up") { return Palette.oldIvory }
-        return Palette.varnishOrange
+        return Palette.oldIvory
     }
 
     // MARK: - 開始
 
     private var readyCard: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(DownbeatFormat.duration(game.piece.beatMap.beats.last ?? 0) + " · \(game.round.barCount) bars")
-                    .eyebrow()
-                    .monospacedDigit()
-                Text(program?.segment.label ?? program?.work.title ?? game.piece.title).pageTitle()
+        VStack(spacing: 22) {
+            VStack(spacing: 10) {
+                Text(program?.segment.label ?? game.piece.title).pageTitle()
+                Text(program?.work.title ?? game.piece.composer)
+                    .font(.serif(.body))
+                    .foregroundStyle(Palette.oldIvory)
             }
-            Text("The orchestra plays on its own, at its own speed. Swing only on beat one of every bar. Mistakes don't stop the music: play to the end and see your accuracy. The first bar or two are a warm-up.")
+            .multilineTextAlignment(.center)
+            Text("Swing on beat one of every bar.\nThe music won\u{2019}t stop for mistakes.")
                 .font(.serif(.body))
-                .foregroundStyle(Palette.horsehair.opacity(0.9))
+                .foregroundStyle(Palette.horsehair.opacity(0.85))
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if let best = game.best {
-                Text("Best \(DownbeatFormat.percent(best))")
-                    .smallCapsLabel(size: 11, color: Palette.gold)
-            }
             Button {
                 game.start()
             } label: {
                 Text("Start").frame(maxWidth: .infinity)
             }
             .buttonStyle(ViolinVarnishStyle())
-            .padding(.top, 4)
-            Text(game.detector.isMotionAvailable ? "Swing the phone like a baton, or tap the screen."
-                                                 : "Tap the screen or press Space on beat one.")
-                .font(.caption)
-                .foregroundStyle(Palette.faint)
-                .frame(maxWidth: .infinity)
         }
-        .padding(24)
-        .frame(maxWidth: 440)
+        .padding(28)
+        .frame(maxWidth: 420)
         .lacquerCard(cornerRadius: 26)
         .padding(20)
     }
@@ -341,58 +258,40 @@ struct DownbeatGameView: View {
 
     private var resultCard: some View {
         let round = game.round
-        return VStack(spacing: 16) {
-            Text(game.isNewBest ? "New Best" : "Accuracy").eyebrow()
+        return VStack(spacing: 14) {
             Text(round.accuracy.map { DownbeatFormat.percent($0) } ?? "–")
-                .font(.serif(size: 84, weight: .light))
+                .font(.serif(size: 96, weight: .light))
                 .monospacedDigit()
+                // 新紀錄：數字本身上一層漆金，不另外加標籤。
                 .foregroundStyle(game.isNewBest ? Palette.goldLight : Palette.horsehair)
+                .accessibilityLabel(game.isNewBest ? "New best" : "Accuracy")
+                .accessibilityValue(round.accuracy.map { DownbeatFormat.percent($0) } ?? "none")
             Text(round.verdict)
-                .font(.serif(.footnote))
-                .foregroundStyle(Palette.oldIvory)
+                .font(.serif(.body))
+                .foregroundStyle(Palette.horsehair.opacity(0.85))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Hairline()
-            HStack(spacing: 0) {
-                stat("\(round.perfects)", "Perfect")
-                stat("\(round.goods)", "Good")
-                stat("\(round.missed)", "Missed")
-                stat("\(round.strays)", "Stray")
+            Text("\(round.perfects) perfect · \(round.goods) good · \(round.missed) missed · \(round.strays) stray")
+                .font(.serif(.footnote))
+                .monospacedDigit()
+                .foregroundStyle(Palette.faint)
+                .multilineTextAlignment(.center)
+            VStack(spacing: 10) {
+                Button {
+                    game.start()
+                } label: {
+                    Text("Again").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ViolinVarnishStyle())
+                Button("Choose another") { dismiss() }
+                    .buttonStyle(GlassCapsuleStyle())
             }
-            if let offset = round.averageOffset {
-                Text("Average \(DownbeatFormat.offset(offset))")
-                    .smallCapsLabel(size: 10, color: Palette.faint)
-            }
-            if let best = game.best, !game.isNewBest {
-                Text("Best \(DownbeatFormat.percent(best))")
-                    .smallCapsLabel(size: 10, color: Palette.gold)
-            }
-            Button {
-                game.start()
-            } label: {
-                Text("Again").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ViolinVarnishStyle())
-            .padding(.top, 4)
-            Button("Choose another") { dismiss() }
-                .buttonStyle(GlassCapsuleStyle())
+            .padding(.top, 12)
         }
-        .padding(24)
-        .frame(maxWidth: 440)
+        .padding(28)
+        .frame(maxWidth: 420)
         .lacquerCard(cornerRadius: 26)
         .padding(20)
-    }
-
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.serif(size: 28, weight: .light))
-                .monospacedDigit()
-                .foregroundStyle(Palette.horsehair)
-            Text(label).smallCapsLabel(size: 9)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
     }
 }
 

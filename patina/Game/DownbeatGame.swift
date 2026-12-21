@@ -154,13 +154,12 @@ final class DownbeatGame: ObservableObject {
         switch event {
         case .ignored:
             return
-        case .hit(_, let offset, let perfect, let warmup):
+        case .hit(_, _, let perfect, _):
             marks.append(Mark(position: position, kind: perfect ? .perfect : .good))
-            let word = perfect ? "Perfect" : (offset < 0 ? "Good · early" : "Good · late")
-            say(warmup ? "Warm-up · \(word)" : word)
-        case .stray(let stray, let warmup):
+            say(perfect ? "Perfect" : "Good")
+        case .stray(let stray, _):
             marks.append(Mark(position: position, kind: .stray))
-            say(warmup ? "Warm-up · \(stray.word)" : stray.word)
+            say(stray.word)
         case .missed:
             marks.append(Mark(position: position, kind: .missed))
             say("Missed")
@@ -186,16 +185,20 @@ extension DownbeatRound.Stray {
 }
 
 extension DownbeatRound {
-    /// 結算卡上的一句話。
+    /// 結算卡上的一句話，順便說平均偏早還是偏晚，例如「Solid downbeats, a touch late.」
     var verdict: String {
         guard let accuracy else { return "Swing on beat one to score." }
+        let base: String
         switch accuracy {
-        case 0.95...: return "Rock steady. The orchestra could set its watch by you."
-        case 0.85..<0.95: return "Solid downbeats. A few slipped by."
-        case 0.7..<0.85: return "Getting there. Listen for where each bar lands."
-        case 0.5..<0.7: return "The music is pulling you around. Count the bar in your head."
-        default: return "Lost the pulse. Try a slower piece first."
+        case 0.95...: base = "Rock steady"
+        case 0.85..<0.95: base = "Solid downbeats"
+        case 0.7..<0.85: base = "Getting there"
+        case 0.5..<0.7: base = "The music pulled you around"
+        default: base = "Lost the pulse"
         }
+        guard let offset = averageOffset else { return base + "." }
+        let lean = abs(offset) <= 0.03 ? "right on time" : (offset < 0 ? "a touch early" : "a touch late")
+        return "\(base), \(lean)."
     }
 }
 
