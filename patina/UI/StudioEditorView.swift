@@ -2,11 +2,12 @@ import SwiftUI
 
 /// 樂曲工作室編輯器：讓使用者跟著音樂點拍，建立自己的拍點地圖。
 struct StudioEditorView: View {
+    @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @EnvironmentObject var app: AppModel
     @ObservedObject var audio: AudioManager
 
-    let track: StudioTrack
+    @State var track: StudioTrack
 
     @State private var title: String
     @State private var composer: String
@@ -21,15 +22,16 @@ struct StudioEditorView: View {
     @State private var originalPlaybackRate: Float = 1.0
     @State private var isPreviewing = false
     @State private var originalClicksEnabled = false
+    @State private var isSucceeded = false
 
     @FocusState private var padFocused: Bool
 
     init(track: StudioTrack, audio: AudioManager) {
-        self.track = track
+        self._track = State(initialValue: track)
         self._audio = ObservedObject(wrappedValue: audio)
         self._title = State(initialValue: track.title)
         self._composer = State(initialValue: track.composer)
-        self._draft = State(initialValue: StudioDraft(map: track.beatMap))
+        self._draft = State(initialValue: track.draft ?? StudioDraft(map: track.beatMap))
     }
 
     var body: some View {
@@ -40,6 +42,16 @@ struct StudioEditorView: View {
                 VStack(spacing: 24) {
                     // --- 頂部資訊 ---
                     VStack(spacing: 8) {
+                        HStack {
+                            Spacer()
+                            Button("關閉") {
+                                saveDraft()
+                                dismiss()
+                            }
+                            .font(.callout)
+                            .foregroundStyle(Palette.horsehair)
+                        }
+                        
                         TextField("曲名", text: $title)
                             .font(.title2.bold())
                             .multilineTextAlignment(.center)
@@ -146,6 +158,7 @@ struct StudioEditorView: View {
                 .padding()
             }
         }
+        .interactiveDismissDisabled(draft != track.draft)
         .onAppear {
             originalPlaybackRate = audio.playbackRate
             originalClicksEnabled = audio.clicksEnabled
@@ -154,6 +167,7 @@ struct StudioEditorView: View {
             padFocused = true
         }
         .onDisappear {
+            saveDraft()
             if isPreviewing { stopPreview() }
             audio.stop()
             audio.playbackRate = originalPlaybackRate
@@ -164,6 +178,7 @@ struct StudioEditorView: View {
         }
         .onChange(of: draft) { _, _ in
             if isPreviewing { stopPreview() }
+            isSucceeded = false
         }
         .onChange(of: audio.isPlaying) { _, playing in
             if !playing {
@@ -476,13 +491,33 @@ struct StudioEditorView: View {
         updatedTrack.composer = composer
         if let map = map {
             updatedTrack.beatMap = map
+            updatedTrack.draft = nil // 正式儲存後清除草稿
+        } else {
+            updatedTrack.draft = draft
         }
 
         do {
             try app.saveStudioTrack(updatedTrack)
+            track = updatedTrack
+            isSucceeded = true
             studioError = nil
+            if map != nil {
+                dismiss()
+            }
         } catch {
             studioError = "儲存失敗：\(error.localizedDescription)"
         }
+    }
+
+    private func saveDraft() {
+        if isSucceeded { return }
+        if draft == track.draft { return }
+        
+        var updatedTrack = track
+        updatedTrack.title = title
+        updatedTrack.composer = composer
+        updatedTrack.draft = draft
+        
+        try? app.saveStudioTrack(updatedTrack)
     }
 }

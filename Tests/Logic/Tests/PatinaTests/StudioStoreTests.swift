@@ -125,6 +125,104 @@ final class StudioStoreTests: XCTestCase {
         XCTAssertNil(url, "Should reject files with path components")
     }
     
+    func testDraftPersistence() throws {
+        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("draft-audio.wav")
+        try createTestAudioFile(at: sourceURL)
+        var track = try store.importAudio(from: sourceURL)
+        
+        // 建立一個未完成的草稿 (只有 1 拍，不足以形成 BeatMap)
+        var draft = StudioDraft()
+        draft.taps = [0.1]
+        draft.beatsPerBar = 4
+        draft.firstDownbeat = 0
+        draft.shiftMs = 10.0
+        
+        track.draft = draft
+        try store.save(track)
+        
+        let loaded = try store.load()
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded.first?.draft?.taps, [0.1])
+        XCTAssertEqual(loaded.first?.draft?.shiftMs, 10.0)
+    }
+
+    func testDraftDoesNotOverwriteBeatMap() throws {
+        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("overwrite-audio.wav")
+        try createTestAudioFile(at: sourceURL)
+        var track = try store.importAudio(from: sourceURL)
+        
+        // 1. 建立正式 BeatMap
+        let map = BeatMap(beats: [0.1, 0.5, 1.0], beatsPerBar: 4, firstDownbeat: 0)
+        track.beatMap = map
+        try store.save(track)
+        
+        // 2. 建立一個不完整的草稿
+        var draft = StudioDraft()
+        draft.taps = [0.2] // 只有一拍
+        track.draft = draft
+        try store.save(track)
+        
+        // 3. 驗證 BeatMap 依然存在且未被損壞
+        let loaded = try store.load()
+        XCTAssertEqual(loaded.first?.beatMap?.beats, map.beats)
+        XCTAssertEqual(loaded.first?.draft?.taps, [0.2])
+    }
+
+    func testSaveClearsDraft() throws {
+        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("clear-audio.wav")
+        try createTestAudioFile(at: sourceURL)
+        var track = try store.importAudio(from: sourceURL)
+        
+        // 建立草稿
+        var draft = StudioDraft()
+        draft.taps = [0.1, 0.5, 1.0]
+        draft.beatsPerBar = 4
+        draft.firstDownbeat = 0
+        track.draft = draft
+        
+        // 模擬正式儲存：將草稿轉為 BeatMap 並清除草稿
+        if let map = draft.makeMap(duration: track.duration) {
+            track.beatMap = map
+            track.draft = nil
+        }
+        
+        try store.save(track)
+        
+        let loaded = try store.load()
+        XCTAssertNotNil(loaded.first?.beatMap)
+        XCTAssertNil(loaded.first?.draft)
+    }
+
+    func testBackwardCompatibility() throws {
+        // 建立一個測試音檔
+        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("compat-audio.wav")
+        try createTestAudioFile(at: sourceURL)
+        
+        // 匯入以建立目錄結構
+        let track = try store.importAudio(from: sourceURL)
+        let trackDir = tempFolder.appendingPathComponent(track.id)
+        
+        // 手動寫入不含 "draft" 欄位的 JSON
+        let jsonString = """
+        {
+            "id": "\(track.id)",
+            "title": "\(track.title)",
+            "composer": "",
+            "audioFile": "\(track.audioFile)",
+            "duration": \(track.duration),
+            "createdAt": \(track.createdAt.timeIntervalSince1970),
+            "beatMap": null
+        }
+        """
+        try jsonString.write(to: trackDir.appendingPathComponent("track.json"), atomically: true, encoding: .utf8)
+        
+        // 驗證可正常載入且 draft 為 nil
+        let loaded = try store.load()
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded.first?.id, track.id)
+        XCTAssertNil(loaded.first?.draft)
+    }
+
     func testCorruptedItemsIgnored() throws {
         // 建立一個正常項目
         let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("normal.wav")

@@ -9,6 +9,7 @@ nonisolated struct StudioTrack: Codable, Identifiable, Equatable, Sendable {
     var duration: Double
     let createdAt: Date
     var beatMap: BeatMap?
+    var draft: StudioDraft?
 
     static func makeID() -> String {
         "studio-\(UUID().uuidString.lowercased())"
@@ -67,7 +68,7 @@ nonisolated struct StudioTrack: Codable, Identifiable, Equatable, Sendable {
 }
 
 /// 拍點錄製草稿。
-nonisolated struct StudioDraft: Equatable, Sendable {
+nonisolated struct StudioDraft: Codable, Equatable, Sendable {
     var taps: [Double] = []
     var beatsPerBar: Int = 1
     var firstDownbeat: Int = 0
