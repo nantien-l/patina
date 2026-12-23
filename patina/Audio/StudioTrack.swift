@@ -113,6 +113,13 @@ nonisolated struct StudioDraft: Equatable, Sendable {
         return result
     }
 
+    /// 獲取清理後的拍點預覽（最多 limit 個）。
+    func previewBeats(duration: Double, limit: Int = 32) -> [Double] {
+        guard limit > 0 else { return [] }
+        let beats = cleanedBeats(duration: duration)
+        return Array(beats.suffix(limit))
+    }
+
     /// 嘗試建立地圖。
     func makeMap(duration: Double) -> BeatMap? {
         let beats = cleanedBeats(duration: duration)

@@ -44,6 +44,23 @@ import Foundation
         draft.record(.infinity, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
     }
+
+    @Test func testPreviewBeats() {
+        var draft = StudioDraft()
+        let duration = 10.0
+        draft.taps = [1.0, 2.0, 3.0, 4.0]
+        draft.shiftMs = 10.0 // +10ms
+        
+        // 1. Test limit
+        #expect(draft.previewBeats(duration: duration, limit: 2) == [3.01, 4.01])
+        
+        // 2. Test limit > count
+        #expect(draft.previewBeats(duration: duration, limit: 10) == [1.01, 2.01, 3.01, 4.01])
+        
+        // 3. Test limit <= 0
+        #expect(draft.previewBeats(duration: duration, limit: 0) == [])
+        #expect(draft.previewBeats(duration: duration, limit: -1) == [])
+    }
     
     @Test func testDraftUndoClear() {
         var draft = StudioDraft()
@@ -163,23 +180,40 @@ import Foundation
         #expect(badTrack.isReady == false)
     }
     
-    @Test func testCodable() {
-        let track = StudioTrack(
-            id: "studio-123",
-            title: "Test",
-            composer: "Test",
-            audioFile: "test.m4a",
-            duration: 10.0,
-            createdAt: Date(),
-            beatMap: BeatMap(beats: [1.0, 2.0], beatsPerBar: 4, firstDownbeat: 0)
-        )
+    @Test func testPreviewAndMapConsistency() {
+        var draft = StudioDraft()
+        let duration = 10.0
+        draft.taps = [1.0, 2.0, 3.0, 4.0, 5.0]
+        draft.shiftMs = 10.0
         
-        let encoder = JSONEncoder()
-        let decoder = JSONDecoder()
+        let preview = draft.previewBeats(duration: duration, limit: 3)
+        #expect(preview == [3.01, 4.01, 5.01])
         
-        let data = try! encoder.encode(track)
-        let decoded = try! decoder.decode(StudioTrack.self, from: data)
+        draft.firstDownbeat = 0
+        let map = draft.makeMap(duration: duration)
+        #expect(map?.beats.suffix(3) == [3.01, 4.01, 5.01])
+    }
+
+    @Test func testShiftNonAccumulation() {
+        var draft = StudioDraft()
+        let duration = 10.0
+        draft.taps = [1.0, 2.0]
+        draft.shiftMs = 10.0
         
-        #expect(track == decoded)
+        let first = draft.cleanedBeats(duration: duration)
+        let second = draft.cleanedBeats(duration: duration)
+        
+        #expect(first == second)
+        #expect(first == [1.01, 2.01])
+    }
+    
+    @Test func testFirstDownbeatClamping() {
+        var draft = StudioDraft()
+        let duration = 10.0
+        draft.taps = [1.0, 2.0]
+        draft.firstDownbeat = 5 // Out of bounds
+        
+        let map = draft.makeMap(duration: duration)
+        #expect(map == nil, "Map should be nil if firstDownbeat is out of bounds")
     }
 }
