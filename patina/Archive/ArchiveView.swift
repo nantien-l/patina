@@ -104,13 +104,16 @@ struct ArchiveView: View {
 
     private func section(_ group: Group) -> some View {
         let program = Repertoire.locate(group.pieceID)
+        let entry = group.entries.first!
         return VStack(alignment: .leading, spacing: 0) {
             if let program {
                 WindingStrip(winding: program.work.winding).frame(height: 6)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(program?.work.composer ?? "").smallCapsLabel(size: 10)
-                Text(program.map { "\($0.work.title) · \($0.movementTitle)" } ?? group.pieceID)
+                if !entry.displayComposer.isEmpty {
+                    Text(entry.displayComposer).smallCapsLabel(size: 10)
+                }
+                Text(entry.displayTitle)
                     .sectionTitle(size: 20)
                 if group.entries.count >= 2 {
                     ScoreSparkline(entries: Array(group.entries.reversed()))

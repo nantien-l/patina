@@ -129,7 +129,7 @@ private struct RecordsPerformance: ViewModifier {
 
     private func save() {
         guard savedEntry == nil, let log = recorder.lastFinished else { return }
-        let result = Archive.save(log, venue: app.venue, in: context)
+        let result = Archive.save(log, venue: app.venue, in: context, studioPiece: app.pieces[log.pieceID])
         savedEntry = result.entry
         newRecord = result.isNewBest
     }

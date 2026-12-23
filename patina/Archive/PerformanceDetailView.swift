@@ -62,8 +62,10 @@ struct PerformanceDetailView: View {
                 WindingStrip(winding: program.work.winding).frame(height: 4).frame(maxWidth: 120)
                 Text("\(program.work.composer) · \(program.movement.numeral) \(program.movement.tempo)")
                     .smallCapsLabel(size: 10)
+            } else if !entry.displayComposer.isEmpty {
+                Text(entry.displayComposer).smallCapsLabel(size: 10)
             }
-            Text(program.map { "\($0.work.title) · \($0.movementTitle)" } ?? entry.pieceID)
+            Text(entry.displayTitle)
                 .sectionTitle(size: 26)
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.date, format: .dateTime.year().month(.wide).day().hour().minute())

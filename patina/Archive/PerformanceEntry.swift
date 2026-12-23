@@ -17,6 +17,8 @@ final class PerformanceEntry {
     @Attribute(.externalStorage) var logData: Data = Data()
     /// REC 錄下的影片檔名（在 `PerformanceVideoStore.folder` 裡）；沒錄是 nil。
     var videoFileName: String?
+    var studioTitle: String?
+    var studioComposer: String?
 
     init(log: PerformanceLog, venue: Venue) {
         pieceID = log.pieceID
@@ -35,6 +37,26 @@ final class PerformanceEntry {
 
     var program: Repertoire.Program? { Repertoire.locate(pieceID) }
 
+    var displayTitle: String {
+        if let program = program {
+            return "\(program.work.title) · \(program.movementTitle)"
+        }
+        if let title = studioTitle {
+            return title
+        }
+        if StudioTrack.isStudioID(pieceID) {
+            return "My recording"
+        }
+        return pieceID
+    }
+
+    var displayComposer: String {
+        if let program = program {
+            return program.work.composer
+        }
+        return studioComposer ?? ""
+    }
+
     /// 影片檔案真的在（錄好了）。
     var videoURL: URL? {
         PerformanceVideoStore.exists(videoFileName) ? videoFileName.map(PerformanceVideoStore.url(for:)) : nil
@@ -46,9 +68,15 @@ enum Archive {
     /// 存一筆，回傳存好的那筆，和它是不是這首曲子的新紀錄（第一次演出不算新紀錄）。
     @discardableResult
     static func save(_ log: PerformanceLog, venue: Venue,
-                     in context: ModelContext) -> (entry: PerformanceEntry, isNewBest: Bool) {
+                     in context: ModelContext, studioPiece: Piece? = nil) -> (entry: PerformanceEntry, isNewBest: Bool) {
         let previousBest = bestScore(for: log.pieceID, in: context)
         let entry = PerformanceEntry(log: log, venue: venue)
+        
+        if StudioTrack.isStudioID(log.pieceID), let piece = studioPiece, piece.id == log.pieceID {
+            entry.studioTitle = piece.title
+            entry.studioComposer = piece.composer.isEmpty ? nil : piece.composer
+        }
+        
         context.insert(entry)
         try? context.save()
         guard let score = log.score, let previousBest else { return (entry, false) }
