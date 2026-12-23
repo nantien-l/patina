@@ -41,7 +41,13 @@ nonisolated struct Piece: Codable, Identifiable, Equatable, Sendable {
 
     /// 在 App bundle 裡找這段曲目的音檔；節拍器沒有附檔，用合成的。
     var audioURL: URL? {
-        id == ClickTrack.piece.id ? ClickTrack.audioURL() : PieceLibrary.findResource(named: audioFile)
+        if id == ClickTrack.piece.id {
+            return ClickTrack.audioURL()
+        }
+        if StudioTrack.isStudioID(id) {
+            return StudioStore.standard.audioURL(id: id, file: audioFile)
+        }
+        return PieceLibrary.findResource(named: audioFile)
     }
 
     /// 匯出成 JSON 文字（拍點標記工具用）。
