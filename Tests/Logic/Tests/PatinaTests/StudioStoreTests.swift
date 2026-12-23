@@ -1,24 +1,17 @@
-import XCTest
+import Testing
 import AVFoundation
 @testable import patina
 
-final class StudioStoreTests: XCTestCase {
-    var store: StudioStore!
-    var tempFolder: URL!
-
-    override func setUp() {
-        super.setUp()
-        let tempDir = FileManager.default.temporaryDirectory
-        tempFolder = tempDir.appendingPathComponent("StudioStoreTests-\(UUID().uuidString)")
-        store = StudioStore(folder: tempFolder)
+@Suite("StudioStore Tests")
+struct StudioStoreTests {
+    func setupStore() throws -> (StudioStore, URL) {
+        let rootDir = FileManager.default.temporaryDirectory.appendingPathComponent("StudioStoreTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: rootDir, withIntermediateDirectories: true)
+        let storeFolder = rootDir.appendingPathComponent("Studio")
+        let store = StudioStore(folder: storeFolder)
+        return (store, rootDir)
     }
 
-    override func tearDown() {
-        try? FileManager.default.removeItem(at: tempFolder)
-        super.tearDown()
-    }
-
-    /// 建立一個簡單的靜音 WAV 檔作為測試素材。
     func createTestAudioFile(at url: URL, duration: Double = 1.0) throws {
         let sampleRate = 44100.0
         let frameCount = UInt32(duration * sampleRate)
@@ -38,99 +31,127 @@ final class StudioStoreTests: XCTestCase {
         try audioFile.write(from: buffer)
     }
 
+    @Test("Import and Read")
     func testImportAndRead() throws {
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-audio.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("test-audio.wav")
         try createTestAudioFile(at: sourceURL)
         
         let track = try store.importAudio(from: sourceURL)
-        XCTAssertTrue(track.id.hasPrefix("studio-"))
-        XCTAssertEqual(track.title, "test-audio")
-        XCTAssertGreaterThan(track.duration, 0)
+        #expect(track.id.hasPrefix("studio-"))
+        #expect(track.title == "test-audio")
+        #expect(track.duration > 0)
         
-        // 驗證檔案確實被複製
         let audioURL = store.audioURL(id: track.id, file: track.audioFile)
-        XCTAssertNotNil(audioURL)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL!.path))
+        #expect(audioURL != nil)
+        #expect(FileManager.default.fileExists(atPath: audioURL!.path))
         
-        // 移除原檔，確認副本仍可讀
         try FileManager.default.removeItem(at: sourceURL)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL!.path))
+        #expect(FileManager.default.fileExists(atPath: audioURL!.path))
         
-        // 驗證可重新載入
         let loaded = try store.load()
-        XCTAssertEqual(loaded.count, 1)
-        XCTAssertEqual(loaded.first?.id, track.id)
+        #expect(loaded.count == 1)
+        #expect(loaded.first?.id == track.id)
     }
 
+    @Test("Duplicate Import")
     func testDuplicateImport() throws {
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("dup-audio.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("dup-audio.wav")
         try createTestAudioFile(at: sourceURL)
         
         let track1 = try store.importAudio(from: sourceURL)
         let track2 = try store.importAudio(from: sourceURL)
         
-        XCTAssertNotEqual(track1.id, track2.id)
+        #expect(track1.id != track2.id)
         
         let loaded = try store.load()
-        XCTAssertEqual(loaded.count, 2)
+        #expect(loaded.count == 2)
         
-        // 刪除其中一首，另一首應不受影響
         try store.delete(id: track1.id)
         let remaining = try store.load()
-        XCTAssertEqual(remaining.count, 1)
-        XCTAssertEqual(remaining.first?.id, track2.id)
+        #expect(remaining.count == 1)
+        #expect(remaining.first?.id == track2.id)
     }
 
+    @Test("Save and Reload Beats")
     func testSaveAndReloadBeats() throws {
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("beats-audio.wav")
-        try createTestAudioFile(at: sourceURL)
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("beats-audio.wav")
+        try createTestAudioFile(at: sourceURL, duration: 1.0)
         
         var track = try store.importAudio(from: sourceURL)
         
-        // 建立一個簡單的拍點地圖
-        let map = BeatMap(beats: [0.1, 0.5, 1.0], beatsPerBar: 4, firstDownbeat: 0)
+        // Fix: last beat 0.9 to be within [0, 1.0)
+        let map = BeatMap(beats: [0.1, 0.5, 0.9], beatsPerBar: 4, firstDownbeat: 0)
         track.beatMap = map
         
         try store.save(track)
         
         let loaded = try store.load()
-        XCTAssertEqual(loaded.count, 1)
-        XCTAssertEqual(loaded.first?.beatMap?.beats, map.beats)
+        #expect(loaded.count == 1)
+        #expect(loaded.first?.beatMap?.beats == map.beats)
     }
 
+    @Test("Invalid Audio Cleanup")
     func testInvalidAudioCleanup() throws {
-        // 建立一個非音檔的文字檔，偽裝成 .wav
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("bad-audio.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("bad-audio.wav")
         try "Not an audio file".write(to: sourceURL, atomically: true, encoding: .utf8)
         
-        XCTAssertThrowsError(try store.importAudio(from: sourceURL)) { error in
-            XCTAssertTrue(error is StudioStore.StoreError)
+        #expect(throws: StudioStore.StoreError.self) {
+            try store.importAudio(from: sourceURL)
         }
         
-        // 確認沒有留下半成品目錄
-        let contents = try FileManager.default.contentsOfDirectory(at: tempFolder, includingPropertiesForKeys: nil)
-        XCTAssertTrue(contents.isEmpty)
+        let storeFolder = rootDir.appendingPathComponent("Studio")
+        let contents = try FileManager.default.contentsOfDirectory(at: storeFolder, includingPropertiesForKeys: nil)
+        #expect(contents.isEmpty)
     }
 
+    @Test("Path Protection")
     func testPathProtection() throws {
-        // 測試非法 ID
-        XCTAssertThrowsError(try store.delete(id: "../something")) { error in
-            XCTAssertTrue(error is StudioStore.StoreError)
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        // Test invalid ID
+        #expect(throws: StudioStore.StoreError.self) {
+            try store.delete(id: "../something")
         }
         
-        // 測試含路徑的檔名
-        let id = "studio-1234567890abcdef"
+        // Test filename with path components
+        let id = StudioTrack.makeID()
         let badFile = "../../etc/passwd"
         let url = store.audioURL(id: id, file: badFile)
-        XCTAssertNil(url, "Should reject files with path components")
+        #expect(url == nil, "Should reject files with path components")
+        
+        // Test saving with bad filename
+        let sourceURL = rootDir.appendingPathComponent("path-test.wav")
+        try createTestAudioFile(at: sourceURL)
+        var track = try store.importAudio(from: sourceURL)
+        track.audioFile = badFile
+        
+        #expect(throws: StudioStore.StoreError.self) {
+            try store.save(track)
+        }
     }
-    
+
+    @Test("Draft Persistence")
     func testDraftPersistence() throws {
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("draft-audio.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("draft-audio.wav")
         try createTestAudioFile(at: sourceURL)
         var track = try store.importAudio(from: sourceURL)
         
-        // 建立一個未完成的草稿 (只有 1 拍，不足以形成 BeatMap)
         var draft = StudioDraft()
         draft.taps = [0.1]
         draft.beatsPerBar = 4
@@ -141,46 +162,49 @@ final class StudioStoreTests: XCTestCase {
         try store.save(track)
         
         let loaded = try store.load()
-        XCTAssertEqual(loaded.count, 1)
-        XCTAssertEqual(loaded.first?.draft?.taps, [0.1])
-        XCTAssertEqual(loaded.first?.draft?.shiftMs, 10.0)
+        #expect(loaded.count == 1)
+        #expect(loaded.first?.draft?.taps == [0.1])
+        #expect(loaded.first?.draft?.shiftMs == 10.0)
     }
 
+    @Test("Draft Does Not Overwrite BeatMap")
     func testDraftDoesNotOverwriteBeatMap() throws {
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("overwrite-audio.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("overwrite-audio.wav")
         try createTestAudioFile(at: sourceURL)
         var track = try store.importAudio(from: sourceURL)
         
-        // 1. 建立正式 BeatMap
-        let map = BeatMap(beats: [0.1, 0.5, 1.0], beatsPerBar: 4, firstDownbeat: 0)
+        let map = BeatMap(beats: [0.1, 0.5, 0.9], beatsPerBar: 4, firstDownbeat: 0)
         track.beatMap = map
         try store.save(track)
         
-        // 2. 建立一個不完整的草稿
         var draft = StudioDraft()
-        draft.taps = [0.2] // 只有一拍
+        draft.taps = [0.2]
         track.draft = draft
         try store.save(track)
         
-        // 3. 驗證 BeatMap 依然存在且未被損壞
         let loaded = try store.load()
-        XCTAssertEqual(loaded.first?.beatMap?.beats, map.beats)
-        XCTAssertEqual(loaded.first?.draft?.taps, [0.2])
+        #expect(loaded.first?.beatMap?.beats == map.beats)
+        #expect(loaded.first?.draft?.taps == [0.2])
     }
 
+    @Test("Save Clears Draft")
     func testSaveClearsDraft() throws {
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("clear-audio.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("clear-audio.wav")
         try createTestAudioFile(at: sourceURL)
         var track = try store.importAudio(from: sourceURL)
         
-        // 建立草稿
         var draft = StudioDraft()
-        draft.taps = [0.1, 0.5, 1.0]
+        draft.taps = [0.1, 0.5, 0.9]
         draft.beatsPerBar = 4
         draft.firstDownbeat = 0
         track.draft = draft
         
-        // 模擬正式儲存：將草稿轉為 BeatMap 並清除草稿
         if let map = draft.makeMap(duration: track.duration) {
             track.beatMap = map
             track.draft = nil
@@ -189,20 +213,21 @@ final class StudioStoreTests: XCTestCase {
         try store.save(track)
         
         let loaded = try store.load()
-        XCTAssertNotNil(loaded.first?.beatMap)
-        XCTAssertNil(loaded.first?.draft)
+        #expect(loaded.first?.beatMap != nil)
+        #expect(loaded.first?.draft == nil)
     }
 
+    @Test("Backward Compatibility")
     func testBackwardCompatibility() throws {
-        // 建立一個測試音檔
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("compat-audio.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("compat-audio.wav")
         try createTestAudioFile(at: sourceURL)
         
-        // 匯入以建立目錄結構
         let track = try store.importAudio(from: sourceURL)
-        let trackDir = tempFolder.appendingPathComponent(track.id)
+        let trackDir = rootDir.appendingPathComponent("Studio").appendingPathComponent(track.id)
         
-        // 手動寫入不含 "draft" 欄位的 JSON
         let jsonString = """
         {
             "id": "\(track.id)",
@@ -216,32 +241,72 @@ final class StudioStoreTests: XCTestCase {
         """
         try jsonString.write(to: trackDir.appendingPathComponent("track.json"), atomically: true, encoding: .utf8)
         
-        // 驗證可正常載入且 draft 為 nil
         let loaded = try store.load()
-        XCTAssertEqual(loaded.count, 1)
-        XCTAssertEqual(loaded.first?.id, track.id)
-        XCTAssertNil(loaded.first?.draft)
+        #expect(loaded.count == 1)
+        #expect(loaded.first?.id == track.id)
+        #expect(loaded.first?.draft == nil)
     }
 
+    @Test("Corrupted Items Ignored")
     func testCorruptedItemsIgnored() throws {
-        // 建立一個正常項目
-        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent("normal.wav")
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("normal.wav")
         try createTestAudioFile(at: sourceURL)
         let track = try store.importAudio(from: sourceURL)
         
-        // 建立一個損壞的項目（只有目錄，沒有 json）
-        let corruptedDir = tempFolder.appendingPathComponent("studio-corrupted")
+        let storeFolder = rootDir.appendingPathComponent("Studio")
+        let corruptedDir = storeFolder.appendingPathComponent("studio-corrupted")
         try FileManager.default.createDirectory(at: corruptedDir, withIntermediateDirectories: true)
         
-        // 建立一個 ID 不符的項目
-        let mismatchDir = tempFolder.appendingPathComponent("studio-mismatch")
+        let mismatchDir = storeFolder.appendingPathComponent("studio-mismatch")
         try FileManager.default.createDirectory(at: mismatchDir, withIntermediateDirectories: true)
         let mismatchTrack = StudioTrack(id: "studio-other", title: "Mismatch", composer: "", audioFile: "audio.wav", duration: 1.0, createdAt: Date(), beatMap: nil)
         let data = try JSONEncoder().encode(mismatchTrack)
         try data.write(to: mismatchDir.appendingPathComponent("track.json"))
         
         let loaded = try store.load()
-        XCTAssertEqual(loaded.count, 1)
-        XCTAssertEqual(loaded.first?.id, track.id)
+        #expect(loaded.count == 1)
+        #expect(loaded.first?.id == track.id)
+    }
+
+    @Test("Save Rejects Invalid ID")
+    func testSaveRejectsInvalidID() throws {
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        // Create a track with an invalid ID manually
+        let track = StudioTrack(
+            id: "invalid-id-123",
+            title: "Invalid ID Track",
+            composer: "",
+            audioFile: "audio.wav",
+            duration: 1.0,
+            createdAt: Date(),
+            beatMap: nil
+        )
+        
+        #expect(throws: StudioStore.StoreError.self) {
+            try store.save(track)
+        }
+    }
+
+    @Test("Save Rejects Out of Bounds Beats")
+    func testSaveRejectsOutOfBoundsBeats() throws {
+        let (store, rootDir) = try setupStore()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+        
+        let sourceURL = rootDir.appendingPathComponent("bounds-test.wav")
+        try createTestAudioFile(at: sourceURL, duration: 1.0)
+        var track = try store.importAudio(from: sourceURL)
+        
+        // Beat at 1.1s for a 1.0s audio file
+        let map = BeatMap(beats: [0.1, 1.1], beatsPerBar: 4, firstDownbeat: 0)
+        track.beatMap = map
+        
+        #expect(throws: StudioStore.StoreError.self) {
+            try store.save(track)
+        }
     }
 }

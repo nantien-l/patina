@@ -55,9 +55,9 @@ nonisolated struct StudioStore: Sendable {
                 // 驗證 ID 是否匹配
                 guard track.id == id else { continue }
                 
-                // 驗證音檔是否存在
-                let audioURL = trackDir.appendingPathComponent(track.audioFile)
-                guard fm.fileExists(atPath: audioURL.path) else { continue }
+                // 驗證音檔是否存在且路徑合法
+                guard let audioURL = audioURL(id: track.id, file: track.audioFile),
+                      fm.fileExists(atPath: audioURL.path) else { continue }
                 
                 tracks.append(track)
             } catch {
@@ -144,7 +144,12 @@ nonisolated struct StudioStore: Sendable {
 
     /// 保存曲目資訊。
     func save(_ track: StudioTrack) throws {
-        // 驗證
+        // 驗證 ID
+        guard StudioTrack.isStudioID(track.id) else {
+            throw StoreError.invalidID
+        }
+
+        // 驗證基本資料
         guard track.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
             throw StoreError.invalidTrackData("Title cannot be empty.")
         }
@@ -159,16 +164,21 @@ nonisolated struct StudioStore: Sendable {
         guard fm.fileExists(atPath: trackDir.path) else {
             throw StoreError.invalidID
         }
-        let audioURL = trackDir.appending(path: track.audioFile)
-        guard fm.fileExists(atPath: audioURL.path) else {
+        let audioURL = audioURL(id: track.id, file: track.audioFile)
+        guard let validAudioURL = audioURL, fm.fileExists(atPath: validAudioURL.path) else {
             throw StoreError.missingAudioFile
         }
 
         // 驗證拍點地圖（若存在）
         if let map = track.beatMap {
-            let validation = map.validate()
-            if !validation.isEmpty {
-                throw StoreError.invalidTrackData("Invalid beat map: \(validation.map { $0.description }.joined(separator: ", "))")
+            // 必須符合 isReady (包含 validate() 與 duration 檢查)
+            guard track.isReady else {
+                let validation = map.validate()
+                if !validation.isEmpty {
+                    throw StoreError.invalidTrackData("Invalid beat map: \(validation.map { $0.description }.joined(separator: ", "))")
+                } else {
+                    throw StoreError.invalidTrackData("Beats must be within [0, duration) range.")
+                }
             }
         }
 
