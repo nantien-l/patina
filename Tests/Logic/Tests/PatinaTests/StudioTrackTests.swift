@@ -135,6 +135,70 @@ import Foundation
         let mapClamped = draft.makeMap(duration: duration)
         #expect(mapClamped?.beatsPerBar == 1)
     }
+
+    @Test func testDraftUndoAndClearResets() {
+        var draft = StudioDraft()
+        let duration = 10.0
+        draft.taps = [1.0, 2.0, 3.0]
+        draft.firstDownbeat = 2
+        draft.shiftMs = 100.0
+        
+        // Test undo clamps firstDownbeat
+        draft.undo() // taps: [1.0, 2.0]
+        #expect(draft.firstDownbeat == 1)
+        
+        draft.undo() // taps: [1.0]
+        #expect(draft.firstDownbeat == 0)
+        
+        draft.undo() // taps: []
+        #expect(draft.firstDownbeat == 0)
+        
+        // Test clear resets everything except beatsPerBar
+        draft.taps = [1.0, 2.0]
+        draft.firstDownbeat = 1
+        draft.shiftMs = 50.0
+        draft.beatsPerBar = 3
+        
+        draft.clear()
+        #expect(draft.taps == [])
+        #expect(draft.firstDownbeat == 0)
+        #expect(draft.shiftMs == 0)
+        #expect(draft.beatsPerBar == 3)
+    }
+
+    @Test func testShiftInvalidationAndRecovery() {
+        var draft = StudioDraft()
+        let duration = 1.0
+        draft.taps = [0.1, 0.2]
+        draft.firstDownbeat = 0
+        
+        // Valid shift
+        draft.shiftMs = 10.0
+        #expect(draft.makeMap(duration: duration) != nil)
+        
+        // Invalid shift (pushes beats out of bounds)
+        draft.shiftMs = 1000.0 // +1s
+        #expect(draft.makeMap(duration: duration) == nil)
+        
+        // Reset shift recovers map
+        draft.shiftMs = 0
+        #expect(draft.makeMap(duration: duration) != nil)
+    }
+    
+    @Test func testBeatMapImmediateUpdate() {
+        var draft = StudioDraft()
+        let duration = 10.0
+        draft.taps = [1.0, 2.0, 3.0]
+        draft.beatsPerBar = 4
+        draft.firstDownbeat = 0
+        
+        let map1 = draft.makeMap(duration: duration)
+        #expect(map1?.beatsPerBar == 4)
+        
+        draft.beatsPerBar = 3
+        let map2 = draft.makeMap(duration: duration)
+        #expect(map2?.beatsPerBar == 3)
+    }
     
     @Test func testStudioTrackReadiness() {
         let track = StudioTrack(

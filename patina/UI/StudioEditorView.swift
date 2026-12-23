@@ -14,15 +14,12 @@ struct StudioEditorView: View {
     @State private var isTapping = false
     @State private var countdownEnd = 0.0
     @State private var playbackRate: Float = 0.75
-    @State private var beatsPerBar = 1
     @State private var touchLock = false
     @State private var showClearConfirmation = false
     @State private var lastTapFlash = 0.0
     @State private var studioError: String?
     @State private var originalPlaybackRate: Float = 1.0
     @State private var isPreviewing = false
-    @State private var firstDownbeatOffset = 0
-    @State private var shiftMs = 0.0
     @State private var originalClicksEnabled = false
 
     @FocusState private var padFocused: Bool
@@ -33,9 +30,6 @@ struct StudioEditorView: View {
         self._title = State(initialValue: track.title)
         self._composer = State(initialValue: track.composer)
         self._draft = State(initialValue: StudioDraft(map: track.beatMap))
-        self._beatsPerBar = State(initialValue: track.beatMap?.beatsPerBar ?? 1)
-        self._firstDownbeatOffset = State(initialValue: track.beatMap?.firstDownbeat ?? 0)
-        self._shiftMs = State(initialValue: 0.0)
     }
 
     var body: some View {
@@ -73,7 +67,7 @@ struct StudioEditorView: View {
                             .padding(.horizontal)
 
                         HStack {
-                            Stepper("每小節 \(beatsPerBar) 拍", value: $beatsPerBar, in: 1...12)
+                            Stepper("每小節 \(draft.beatsPerBar) 拍", value: $draft.beatsPerBar, in: 1...12)
                                 .foregroundStyle(Palette.oldIvory)
                         }
 
@@ -166,18 +160,11 @@ struct StudioEditorView: View {
             audio.clicksEnabled = originalClicksEnabled
         }
         .onChange(of: isTapping) { _, tapping in
-            if !tapping {
-                // 錄製結束後，更新草稿的拍號設定
-                draft.beatsPerBar = beatsPerBar
-            }
             if tapping {
                 if isPreviewing { stopPreview() }
             }
         }
-        .onChange(of: firstDownbeatOffset) { _, _ in
-            if isPreviewing { stopPreview() }
-        }
-        .onChange(of: shiftMs) { _, _ in
+        .onChange(of: draft) { _, _ in
             if isPreviewing { stopPreview() }
         }
         .onChange(of: audio.isPlaying) { _, playing in
@@ -193,14 +180,28 @@ struct StudioEditorView: View {
     private var reviewSection: some View {
         let map = currentMap
         let beats = draft.previewBeats(duration: track.duration)
+        let cleaned = draft.cleanedBeats(duration: track.duration)
         
-        if let map = map {
+        if draft.taps.count < 2 {
+            VStack(spacing: 16) {
+                Text("Mark at least two beats to conduct.")
+                    .font(.callout)
+                    .foregroundStyle(Palette.horsehair)
+                    .padding()
+            }
+        } else {
             VStack(spacing: 16) {
                 VStack(spacing: 12) {
                     HStack {
-                        Text("有效拍點：\(map.beats.count)")
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(Palette.oldIvory)
+                        if let map = map {
+                            Text("有效拍點：\(map.beats.count)")
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(Palette.oldIvory)
+                        } else {
+                            Text(mapErrorHint(cleaned: cleaned))
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(.red)
+                        }
                         Spacer()
                         
                         if isPreviewing {
@@ -211,26 +212,41 @@ struct StudioEditorView: View {
                             Button("Listen with clicks") { startPreview() }
                                 .font(.callout)
                                 .foregroundStyle(Palette.gold)
+                                .disabled(map == nil)
                         }
                     }
                     
                     // 拍點預覽圖
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            let startIdx = map.beats.count - beats.count
-                            ForEach(0..<beats.count, id: \.self) { i in
-                                beatCircle(index: i, startIdx: startIdx, map: map)
+                    if let map = map {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                let startIdx = map.beats.count - beats.count
+                                ForEach(0..<beats.count, id: \.self) { i in
+                                    beatCircle(index: i, startIdx: startIdx, map: map)
+                                }
                             }
                         }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("最近 \(beats.count) 拍，其中每小節第一拍以金黃色標記。")
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(0..<beats.count, id: \.self) { _ in
+                                    Circle()
+                                        .fill(Palette.oldIvory.opacity(0.4))
+                                        .frame(width: 6, height: 6)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .opacity(0.5)
                     }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("最近 \(beats.count) 拍，其中每小節第一拍以金黃色標記。")
                     
                     VStack(spacing: 16) {
                         // 首拍索引
                         VStack(alignment: .leading) {
                             Text("首拍索引").font(.caption2).foregroundStyle(Palette.horsehair)
-                            Stepper("第 \(firstDownbeatOffset + 1) 拍", value: $firstDownbeatOffset, in: 0...max(0, draft.taps.count - 1))
+                            Stepper("第 \(draft.firstDownbeat + 1) 拍", value: $draft.firstDownbeat, in: 0...max(0, draft.taps.count - 1))
                                 .foregroundStyle(Palette.oldIvory)
                         }
                         
@@ -238,14 +254,14 @@ struct StudioEditorView: View {
                         VStack(alignment: .leading) {
                             Text("Timing offset").font(.caption2).foregroundStyle(Palette.horsehair)
                             HStack {
-                                Text("\(shiftMs > 0 ? "+" : "")\(Int(shiftMs))ms")
+                                Text("\(draft.shiftMs > 0 ? "+" : "")\(Int(draft.shiftMs))ms")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(Palette.oldIvory)
                                 
-                                Slider(value: $shiftMs, in: -300...300, step: 5)
+                                Slider(value: $draft.shiftMs, in: -300...300, step: 5)
                                     .tint(Palette.gold)
                                 
-                                Button("Reset") { shiftMs = 0 }
+                                Button("Reset") { draft.shiftMs = 0 }
                                     .font(.caption)
                                     .foregroundStyle(Palette.horsehair)
                             }
@@ -256,14 +272,17 @@ struct StudioEditorView: View {
                 .background(Palette.frog.opacity(0.3))
                 .cornerRadius(16)
             }
-        } else {
-            VStack(spacing: 16) {
-                Text("Mark at least two beats to conduct.")
-                    .font(.callout)
-                    .foregroundStyle(Palette.horsehair)
-                    .padding()
-            }
         }
+    }
+
+    private func mapErrorHint(cleaned: [Double]) -> String {
+        if cleaned.count < 2 {
+            return "Insufficient valid beats."
+        }
+        if draft.firstDownbeat < 0 || draft.firstDownbeat >= cleaned.count {
+            return "First downbeat out of range."
+        }
+        return "Invalid beat map."
     }
 
     private func beatCircle(index: Int, startIdx: Int, map: BeatMap) -> some View {
@@ -276,10 +295,7 @@ struct StudioEditorView: View {
     }
 
     private var currentMap: BeatMap? {
-        var tempDraft = draft
-        tempDraft.firstDownbeat = firstDownbeatOffset
-        tempDraft.shiftMs = shiftMs
-        return tempDraft.makeMap(duration: track.duration)
+        draft.makeMap(duration: track.duration)
     }
 
     private var currentPosition: String {
@@ -288,7 +304,7 @@ struct StudioEditorView: View {
         let beats = isTapping ? draft.taps : (track.beatMap?.beats ?? [])
         if beats.isEmpty { return "---" }
         
-        let bpb = beatsPerBar
+        let bpb = isTapping ? draft.beatsPerBar : (track.beatMap?.beatsPerBar ?? 1)
         let beatIndex = beats.lastIndex(where: { $0 <= now }) ?? -1
         
         let firstDownbeat = isTapping ? draft.firstDownbeat : (track.beatMap?.firstDownbeat ?? 0)
@@ -419,10 +435,7 @@ struct StudioEditorView: View {
 
         if isPreviewing { stopPreview() }
 
-        var tempDraft = draft
-        tempDraft.firstDownbeat = firstDownbeatOffset
-        tempDraft.shiftMs = shiftMs
-        let map = tempDraft.makeMap(duration: track.duration)
+        let map = draft.makeMap(duration: track.duration)
         
         // 驗證：沒有有效地圖時不可覆蓋已完成版本
         if map == nil && track.beatMap != nil {

@@ -94,10 +94,13 @@ nonisolated struct StudioDraft: Equatable, Sendable {
 
     mutating func undo() {
         if !taps.isEmpty { taps.removeLast() }
+        firstDownbeat = min(firstDownbeat, max(0, taps.count - 1))
     }
 
     mutating func clear() {
         taps = []
+        firstDownbeat = 0
+        shiftMs = 0
     }
 
     /// 應用平移並清理拍點（四捨五入至毫秒，移除越界與重複點）。
