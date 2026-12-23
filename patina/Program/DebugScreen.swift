@@ -3,7 +3,7 @@ import Foundation
 
 /// 截圖用：啟動時直接打開某個畫面，例如 `-screen podium`。只存在於 Debug 版。
 enum DebugScreen: String {
-    case home, hall, podium, settings, finale, concertoFinale, game, tapper
+    case home, studio, hall, podium, settings, finale, concertoFinale, game, tapper
 
     static var current: DebugScreen? {
         UserDefaults.standard.string(forKey: "screen").flatMap(DebugScreen.init(rawValue:))
@@ -16,12 +16,18 @@ enum DebugScreen: String {
         switch self {
         case .hall: return [.hall(pieceID: Self.pieceID)]
         case .podium: return [.hall(pieceID: Self.pieceID), .podium(pieceID: Self.pieceID)]
-        case .home, .settings, .finale, .concertoFinale, .tapper, .game: return []
+        case .home, .studio, .settings, .finale, .concertoFinale, .tapper, .game: return []
         }
     }
 
-    /// 打開哪個分頁：`-screen game` 是小遊戲的選曲。
-    var tab: AppTab { self == .game ? .downbeat : .conduct }
+    /// 打開哪個分頁：`-screen game` 是小遊戲的選曲，`-screen studio` 是工作室。
+    var tab: AppTab {
+        switch self {
+        case .game: return .downbeat
+        case .studio: return .studio
+        default: return .conduct
+        }
+    }
 }
 
 /// 截圖用的協奏曲成績：前面黏得很緊，中段越揮越快跑在鋼琴前面，被拉回來，最後拖了一下。

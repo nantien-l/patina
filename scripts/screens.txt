@@ -1,4 +1,5 @@
 home
+studio
 hall
 podium
 settings
