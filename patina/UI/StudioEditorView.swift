@@ -101,7 +101,7 @@ struct StudioEditorView: View {
                                 }
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(studioError != nil)
+                            .disabled(audio.lastError != nil)
                         }
 
                         if !isTapping {
@@ -160,16 +160,15 @@ struct StudioEditorView: View {
             audio.clicksEnabled = originalClicksEnabled
         }
         .onChange(of: isTapping) { _, tapping in
-            if tapping {
-                if isPreviewing { stopPreview() }
-            }
+            // Removed stopPreview() call to avoid interrupting new recording countdown
         }
         .onChange(of: draft) { _, _ in
             if isPreviewing { stopPreview() }
         }
         .onChange(of: audio.isPlaying) { _, playing in
-            if !playing && isTapping {
-                finishTapping()
+            if !playing {
+                isTapping = false
+                isPreviewing = false
             }
         }
     }
@@ -301,13 +300,27 @@ struct StudioEditorView: View {
     private var currentPosition: String {
         guard let now = audio.audibleSourceTime else { return "---" }
         
-        let beats = isTapping ? draft.taps : (track.beatMap?.beats ?? [])
+        let beats: [Double]
+        let bpb: Int
+        let firstDownbeat: Int
+        
+        if isTapping {
+            beats = draft.taps
+            bpb = draft.beatsPerBar
+            firstDownbeat = draft.firstDownbeat
+        } else if let map = audio.piece?.beatMap {
+            beats = map.beats
+            bpb = map.beatsPerBar
+            firstDownbeat = map.firstDownbeat
+        } else {
+            beats = track.beatMap?.beats ?? []
+            bpb = track.beatMap?.beatsPerBar ?? 1
+            firstDownbeat = track.beatMap?.firstDownbeat ?? 0
+        }
+        
         if beats.isEmpty { return "---" }
         
-        let bpb = isTapping ? draft.beatsPerBar : (track.beatMap?.beatsPerBar ?? 1)
         let beatIndex = beats.lastIndex(where: { $0 <= now }) ?? -1
-        
-        let firstDownbeat = isTapping ? draft.firstDownbeat : (track.beatMap?.firstDownbeat ?? 0)
         let relativeBeatIndex = beatIndex - firstDownbeat
         
         if relativeBeatIndex < 0 {
@@ -396,7 +409,13 @@ struct StudioEditorView: View {
         audio.playbackRate = 1.0
         audio.play(fromSourceTime: 0)
         
-        isPreviewing = true
+        if audio.isPlaying {
+            isPreviewing = true
+            studioError = nil
+        } else {
+            isPreviewing = false
+            studioError = audio.lastError ?? "播放失敗"
+        }
     }
 
     private func stopPreview() {
@@ -405,13 +424,22 @@ struct StudioEditorView: View {
     }
 
     private func startTapping() {
+        if isPreviewing { stopPreview() }
+        
         draft.clear()
         audio.clicksEnabled = false
         audio.playbackRate = playbackRate
         countdownEnd = AudioManager.now() + 3
         audio.play(fromSourceTime: 0, soundingAt: countdownEnd)
-        isTapping = true
-        padFocused = true
+        
+        if audio.isPlaying {
+            isTapping = true
+            padFocused = true
+            studioError = nil
+        } else {
+            isTapping = false
+            studioError = audio.lastError ?? "播放失敗"
+        }
     }
 
     private func recordTap() {
