@@ -1,0 +1,136 @@
+import Foundation
+
+/// 個人曲目：使用者匯入的音檔及其標記的拍點。
+nonisolated struct StudioTrack: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    var title: String
+    var composer: String
+    var audioFile: String
+    var duration: Double
+    let createdAt: Date
+    var beatMap: BeatMap?
+
+    static func makeID() -> String {
+        "studio-\(UUID().uuidString.lowercased())"
+    }
+
+    static func isStudioID(_ id: String) -> Bool {
+        guard id.hasPrefix("studio-") else { return false }
+        let uuidPart = id.dropFirst(7)
+        return UUID(uuidString: uuidPart.uppercased()) != nil
+    }
+
+    /// 檢查地圖是否有效且符合音檔長度。
+    var isReady: Bool {
+        guard let map = beatMap else { return false }
+        // 1. 基礎驗證（拍數 >= 2, 遞增, 拍號 >= 1, firstDownbeat 範圍）
+        guard map.validate().isEmpty else { return false }
+        // 2. 檢查時間是否有限且在音檔範圍內 [0, duration)
+        for beat in map.beats {
+            if !beat.isFinite || beat < 0 || beat >= duration {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// 用於試聽校正的曲目。若尚未準備好，則提供 120 BPM 的假地圖。
+    var playbackPiece: Piece {
+        if isReady {
+            return readyPiece!
+        } else {
+            return Piece(
+                id: id,
+                title: title,
+                composer: composer,
+                audioFile: audioFile,
+                beatMap: .constant(bpm: 120, duration: duration),
+                isPlaceholder: true
+            )
+        }
+    }
+
+    /// 正式可用的曲目。
+    var readyPiece: Piece? {
+        guard isReady, let map = beatMap else { return nil }
+        var piece = Piece(
+            id: id,
+            title: title,
+            composer: composer,
+            audioFile: audioFile,
+            beatMap: map,
+            concerto: nil
+        )
+        piece.handTapped = true
+        return piece
+    }
+}
+
+/// 拍點錄製草稿。
+nonisolated struct StudioDraft: Equatable, Sendable {
+    var taps: [Double] = []
+    var beatsPerBar: Int = 1
+    var firstDownbeat: Int = 0
+    var shiftMs: Double = 0
+
+    init() {}
+
+    init(map: BeatMap? = nil) {
+        if let map = map {
+            self.taps = map.beats
+            self.beatsPerBar = map.beatsPerBar
+            self.firstDownbeat = map.firstDownbeat
+        }
+    }
+
+    /// 錄製拍點。拒絕非有限值、負值、越界、倒序或連點（< 80ms）。
+    mutating func record(_ time: Double, duration: Double) {
+        guard time.isFinite, time >= 0, time < duration else { return }
+        if let last = taps.last {
+            guard time > last, (time - last) >= 0.08 else { return }
+        }
+        taps.append(time)
+    }
+
+    mutating func undo() {
+        if !taps.isEmpty { taps.removeLast() }
+    }
+
+    mutating func clear() {
+        taps = []
+    }
+
+    /// 應用平移並清理拍點（四捨五入至毫秒，移除越界與重複點）。
+    func cleanedBeats(duration: Double) -> [Double] {
+        let shift = shiftMs / 1000.0
+        var result: [Double] = []
+        for t in taps {
+            let shifted = ((t + shift) * 1000.0).rounded() / 1000.0
+            if shifted < 0 || shifted >= duration { continue }
+            if let last = result.last, shifted == last { continue }
+            result.append(shifted)
+        }
+        return result
+    }
+
+    /// 嘗試建立地圖。
+    func makeMap(duration: Double) -> BeatMap? {
+        let beats = cleanedBeats(duration: duration)
+        guard beats.count >= 2 else { return nil }
+        
+        // 拍號限制 1-12
+        let bpb = max(1, min(12, beatsPerBar))
+        // firstDownbeat 必須在拍點範圍內
+        guard firstDownbeat >= 0, firstDownbeat < beats.count else { return nil }
+        
+        let map = BeatMap(
+            beats: beats,
+            beatsPerBar: bpb,
+            firstDownbeat: firstDownbeat
+        )
+        
+        // 最終驗證
+        guard map.validate().isEmpty else { return nil }
+        return map
+    }
+}
