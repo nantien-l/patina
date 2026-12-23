@@ -35,7 +35,6 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 topBar
-                heading
                 if featured.isEmpty {
                     emptyNote
                 } else {
@@ -75,12 +74,8 @@ struct HomeView: View {
     // MARK: - 上方
 
     private var topBar: some View {
-        HStack {
-            HStack(spacing: 10) {
-                PearlEye(diameter: 14)
-                Text("Upbeat").eyebrow()
-            }
-            .accessibilityElement(children: .combine)
+        HStack(alignment: .top) {
+            heading
             Spacer()
             Button {
                 showsSettings = true

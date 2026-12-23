@@ -142,7 +142,7 @@ extension Text {
             .foregroundStyle(Palette.horsehair)
     }
 
-    /// 頁首的漆金小標（UPBEAT、ARCHIVE…），每一頁最上面都是它。
+    /// 頁首的小標（ARCHIVE…），每一頁最上面都是它。
     func eyebrow(size: CGFloat = 11) -> some View {
         smallCapsLabel(size: size, color: Palette.gold)
     }
