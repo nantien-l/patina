@@ -42,116 +42,115 @@ struct StudioEditorView: View {
         ZStack {
             EbonyBackground()
 
-            VStack(spacing: 24) {
-                // --- 頂部資訊 ---
-                VStack(spacing: 8) {
-                    TextField("曲名", text: $title)
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Palette.oldIvory)
-                        .textFieldStyle(.plain)
+            ScrollView {
+                VStack(spacing: 24) {
+                    // --- 頂部資訊 ---
+                    VStack(spacing: 8) {
+                        TextField("曲名", text: $title)
+                            .font(.title2.bold())
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(Palette.oldIvory)
+                            .textFieldStyle(.plain)
 
-                    TextField("作曲家", text: $composer)
-                        .font(.subheadline)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Palette.oldIvory.opacity(0.7))
-                        .textFieldStyle(.plain)
+                        TextField("作曲家", text: $composer)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(Palette.oldIvory.opacity(0.7))
+                            .textFieldStyle(.plain)
 
-                    Text(ClipInfo.clock(track.duration))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Palette.horsehair)
-                }
-                .padding(.top, 20)
+                        Text(ClipInfo.clock(track.duration))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Palette.horsehair)
+                    }
+                    .padding(.top, 20)
 
-                // --- 設定區 ---
-                VStack {
-                    lacquerCard(cornerRadius: 24, fill: Palette.frog)
-                        .overlay {
-                            VStack(spacing: 16) {
-                                Text("Tap the first beat of each bar, or mark every beat.")
-                                    .font(.callout)
-                                    .foregroundStyle(Palette.oldIvory.opacity(0.8))
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal)
+                    // --- 設定區 ---
+                    VStack(spacing: 16) {
+                        Text("Tap the first beat of each bar, or mark every beat.")
+                            .font(.callout)
+                            .foregroundStyle(Palette.oldIvory.opacity(0.8))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
 
-                                HStack {
-                                    Stepper("每小節 \(beatsPerBar) 拍", value: $beatsPerBar, in: 1...12)
-                                        .foregroundStyle(Palette.oldIvory)
-                                }
-
-                                Picker("錄製速度", selection: $playbackRate) {
-                                    Text("0.5x").tag(Float(0.5))
-                                    Text("0.75x").tag(Float(0.75))
-                                    Text("1.0x").tag(Float(1.0))
-                                }
-                                .pickerStyle(.segmented)
-                                .disabled(isTapping)
-                            }
-                            .padding(20)
+                        HStack {
+                            Stepper("每小節 \(beatsPerBar) 拍", value: $beatsPerBar, in: 1...12)
+                                .foregroundStyle(Palette.oldIvory)
                         }
-                        .frame(maxWidth: 400)
-                }
 
-                // --- 點拍區 ---
-                tapPad
+                        Picker("錄製速度", selection: $playbackRate) {
+                            Text("0.5x").tag(Float(0.5))
+                            Text("0.75x").tag(Float(0.75))
+                            Text("1.0x").tag(Float(1.0))
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(isTapping)
+                    }
+                    .padding(20)
+                    .lacquerCard(cornerRadius: 24, fill: Palette.frog)
+                    .frame(maxWidth: 400)
 
-                // --- 操作區 ---
-                HStack(spacing: 16) {
-                    if isTapping {
-                        Button("停止") { finishTapping() }
+                    // --- 點拍區 ---
+                    tapPad
+                        .frame(minHeight: 200)
+
+                    // --- 操作區 ---
+                    HStack(spacing: 16) {
+                        if isTapping {
+                            Button("停止") { finishTapping() }
+                                .buttonStyle(.borderedProminent)
+                        } else {
+                            Button("開始錄製") {
+                                if !draft.taps.isEmpty {
+                                    showClearConfirmation = true
+                                } else {
+                                    startTapping()
+                                }
+                            }
                             .buttonStyle(.borderedProminent)
-                    } else {
-                        Button("開始錄製") {
-                            if !draft.taps.isEmpty {
-                                showClearConfirmation = true
-                            } else {
-                                startTapping()
-                            }
+                            .disabled(studioError != nil)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(studioError != nil)
+
+                        if !isTapping {
+                            Button("撤銷") {
+                                draft.undo()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(draft.taps.isEmpty)
+
+                            Button("清空") {
+                                draft.clear()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(draft.taps.isEmpty)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .confirmationDialog("清空拍點？", isPresented: $showClearConfirmation) {
+                        Button("清空並重新錄製", role: .destructive) {
+                            startTapping()
+                        }
+                        Button("取消", role: .cancel) { }
                     }
 
                     if !isTapping {
-                        Button("撤銷") {
-                            draft.undo()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(draft.taps.isEmpty)
+                        reviewSection
+                    }
 
-                        Button("清空") {
-                            draft.clear()
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(draft.taps.isEmpty)
+                    if !isTapping {
+                        Button("儲存曲目") { save() }
+                            .buttonStyle(.borderedProminent)
+                            .padding(.top, 8)
+                    }
+
+                    if let studioError {
+                        Text(studioError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .transition(.opacity)
                     }
                 }
-                .buttonStyle(.bordered)
-                .confirmationDialog("清空拍點？", isPresented: $showClearConfirmation) {
-                    Button("清空並重新錄製", role: .destructive) {
-                        startTapping()
-                    }
-                    Button("取消", role: .cancel) { }
-                }
-
-                if !isTapping {
-                    reviewSection
-                }
-
-                if !isTapping {
-                    Button("儲存曲目") { save() }
-                        .buttonStyle(.borderedProminent)
-                        .padding(.top, 8)
-                }
-
-                if let studioError {
-                    Text(studioError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .transition(.opacity)
-                }
+                .padding()
             }
-            .padding()
         }
         .onAppear {
             originalPlaybackRate = audio.playbackRate
@@ -216,16 +215,18 @@ struct StudioEditorView: View {
                     }
                     
                     // 拍點預覽圖
-                    HStack(spacing: 6) {
-                        let startIdx = map.beats.count - beats.count
-                        ForEach(0..<beats.count, id: \.self) { i in
-                            beatCircle(index: i, startIdx: startIdx, map: map)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            let startIdx = map.beats.count - beats.count
+                            ForEach(0..<beats.count, id: \.self) { i in
+                                beatCircle(index: i, startIdx: startIdx, map: map)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("最近 \(beats.count) 拍，其中每小節第一拍以金黃色標記。")
                     
-                    HStack(spacing: 16) {
+                    VStack(spacing: 16) {
                         // 首拍索引
                         VStack(alignment: .leading) {
                             Text("首拍索引").font(.caption2).foregroundStyle(Palette.horsehair)
