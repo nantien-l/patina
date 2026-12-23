@@ -1,0 +1,93 @@
+import Foundation
+import Testing
+@testable import patina
+
+@Suite("StudioAppModel Tests") struct StudioAppModelTests {
+    
+    /// 建立一個暫存的 StudioStore 用於測試。
+    func makeTestStore() -> StudioStore {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        return StudioStore(folder: tempDir)
+    }
+
+    /// 使用專案內現有音檔作為測資。
+    func getTestAudioURL() -> URL {
+        // 嘗試從 bundle 找，如果找不到則使用絕對路徑（針對測試環境）。
+        if let url = Bundle.main.url(forResource: "D9-1-ending", withExtension: "m4a") {
+            return url
+        }
+        // 備用路徑：假設測試執行路徑在專案根目錄下
+        let projectRoot = URL(fileURLWithPath: "/Users/lnt/Developer/patina")
+        return projectRoot.appendingPathComponent("patina/Clips/D9-1-ending.m4a")
+    }
+
+    @Test func testStudioIntegration() async throws {
+        let store = makeTestStore()
+        let app = AppModel(studioStore: store)
+        
+        // 1. 初始狀態：沒有個人曲目，且不影響 gamePieces。
+        #expect(app.studioTracks.isEmpty)
+        let initialGamePiecesCount = app.gamePieces.count
+        
+        // 2. 匯入音檔：建立草稿，不應進入 pieces。
+        let wavURL = getTestAudioURL()
+        
+        let track = try await app.importStudioAudio(from: wavURL)
+        #expect(app.studioTracks.count == 1)
+        #expect(app.studioTracks[0].id == track.id)
+        #expect(app.pieces[track.id] == nil, "草稿不應進入 pieces")
+        #expect(app.gamePieces.count == initialGamePiecesCount, "個人曲目不應進入 gamePieces")
+        
+        // 3. 保存拍點：完成後應進入 pieces。
+        var readyTrack = track
+        readyTrack.beatMap = BeatMap(beats: [0.1, 0.5, 0.9], beatsPerBar: 3, firstDownbeat: 0)
+        // 修正 duration 以符合拍點
+        readyTrack = StudioTrack(
+            id: readyTrack.id,
+            title: readyTrack.title,
+            composer: readyTrack.composer,
+            audioFile: readyTrack.audioFile,
+            duration: 1.0,
+            createdAt: readyTrack.createdAt,
+            beatMap: readyTrack.beatMap
+        )
+        
+        try app.saveStudioTrack(readyTrack)
+        #expect(app.pieces[readyTrack.id] != nil, "完成拍點後應進入 pieces")
+        #expect(app.pieces[readyTrack.id]?.id == readyTrack.id)
+        
+        // 4. 重啟/重讀：驗證狀態恢復。
+        let app2 = AppModel(studioStore: store)
+        app2.reloadStudio()
+        #expect(app2.studioTracks.count == 1)
+        #expect(app2.pieces[readyTrack.id] != nil)
+        
+        // 5. 重拍取代：更新拍點後 pieces 應同步更新。
+        var updatedTrack = readyTrack
+        updatedTrack.beatMap = BeatMap(beats: [0.2, 0.6, 1.0], beatsPerBar: 3, firstDownbeat: 0)
+        // 修正 duration
+        updatedTrack = StudioTrack(
+            id: updatedTrack.id,
+            title: updatedTrack.title,
+            composer: updatedTrack.composer,
+            audioFile: updatedTrack.audioFile,
+            duration: 1.1,
+            createdAt: updatedTrack.createdAt,
+            beatMap: updatedTrack.beatMap
+        )
+        
+        try app.saveStudioTrack(updatedTrack)
+        #expect(app.pieces[updatedTrack.id]?.beatMap.beats == [0.2, 0.6, 1.0])
+        
+        // 6. 刪除：移除後應從 pieces 消失。
+        try app.deleteStudioTrack(id: readyTrack.id)
+        #expect(app.studioTracks.isEmpty)
+        #expect(app.pieces[readyTrack.id] == nil)
+        
+        // 7. 導覽驗證：無效 ID 不會改變路徑。
+        let oldPath = app.path
+        app.conductStudioTrack(id: "invalid-id")
+        #expect(app.path == oldPath)
+        #expect(app.studioError != nil)
+    }
+}

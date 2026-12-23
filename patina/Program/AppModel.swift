@@ -12,6 +12,7 @@ nonisolated enum AppTab: Hashable, Sendable {
     case conduct
     case downbeat
     case archive
+    case studio
 }
 
 /// 整個 App 共用的狀態：播放器、讀進來的曲目、導覽路徑和演出設定。
@@ -22,6 +23,13 @@ final class AppModel: ObservableObject {
     @Published var selectedTab: AppTab = .conduct
     /// bundle 裡讀到的曲目，以 id 查詢。
     @Published private(set) var pieces: [String: Piece] = [:]
+
+    /// 個人曲目清單。
+    @Published private(set) var studioTracks: [StudioTrack] = []
+    /// 工作室錯誤訊息。
+    @Published var studioError: String?
+
+    private let studioStore: StudioStore
 
     /// 起奏前的預備拍數（0–2）。
     @Published var countInBeats: Int {
@@ -55,7 +63,8 @@ final class AppModel: ObservableObject {
         static let concertoMode = "concertoMode"
     }
 
-    init() {
+    init(studioStore: StudioStore = .standard) {
+        self.studioStore = studioStore
         let defaults = UserDefaults.standard
         countInBeats = defaults.object(forKey: Keys.countIn) as? Int ?? 2
         followsTempo = defaults.object(forKey: Keys.followsTempo) as? Bool ?? true
@@ -85,6 +94,79 @@ final class AppModel: ObservableObject {
         pieces[program.segment.pieceID]?.performer ?? program.work.performer
     }
 
+    /// 從儲存空間重新載入個人曲目。
+    func reloadStudio() {
+        do {
+            let loaded = try studioStore.load()
+            studioTracks = loaded
+            
+            // 移除 pieces 中舊的 Studio ID，再僅合併有 readyPiece 的曲目。
+            var currentPieces = pieces
+            for id in currentPieces.keys where StudioTrack.isStudioID(id) {
+                currentPieces.removeValue(forKey: id)
+            }
+            for track in loaded {
+                if let ready = track.readyPiece {
+                    currentPieces[ready.id] = ready
+                }
+            }
+            pieces = currentPieces
+            studioError = nil
+        } catch {
+            studioError = "載入個人曲目失敗：\(error.localizedDescription)"
+        }
+    }
+
+    /// 匯入音檔並建立新曲目。
+    func importStudioAudio(from url: URL) async throws -> StudioTrack {
+        let store = studioStore
+        return try await Task.detached {
+            let track = try store.importAudio(from: url)
+            await MainActor.run {
+                self.reloadStudio()
+            }
+            return track
+        }.value
+    }
+
+    /// 保存個人曲目（含拍點）。
+    func saveStudioTrack(_ track: StudioTrack) throws {
+        guard studioTracks.contains(where: { $0.id == track.id }) else {
+            throw StudioStore.StoreError.invalidID
+        }
+        try studioStore.save(track)
+        reloadStudio()
+    }
+
+    /// 刪除個人曲目。
+    func deleteStudioTrack(id: String) throws {
+        guard studioTracks.contains(where: { $0.id == id }) else {
+            throw StudioStore.StoreError.invalidID
+        }
+        
+        // 若刪除目前載入的曲目，先停止播放。
+        if audio.piece?.id == id {
+            audio.stop()
+        }
+        
+        try studioStore.delete(id: id)
+        reloadStudio()
+    }
+
+    /// 將個人曲目導向至指揮台。
+    func conductStudioTrack(id: String) {
+        guard let track = studioTracks.first(where: { $0.id == id }),
+              let ready = track.readyPiece,
+              ready.audioURL != nil else {
+            studioError = "曲目尚未準備好或音檔遺失"
+            return
+        }
+        
+        selectedTab = .conduct
+        path = [.hall(pieceID: id)]
+        studioError = nil
+    }
+
     /// 小遊戲能選的片段：節目單上有音檔、親手標過第一拍的樂曲（不含節拍器），照節目單順序。
     var gamePieces: [Piece] {
         Repertoire.works.flatMap(\.movements).flatMap(\.segments)
@@ -97,7 +179,13 @@ final class AppModel: ObservableObject {
     func prepare(pieceID: String, concerto: Bool = false) {
         guard let piece = pieces[pieceID] else { return }
         let wantsStems = concerto && concertoMode && piece.concerto != nil
-        guard audio.piece?.id != piece.id || audio.isConcerto != wantsStems else { return }
-        audio.load(piece, concerto: wantsStems)
+        
+        // 比較完整 audio.piece 和 piece，雙軌模式並確認 audio.lastError == nil，避免同 ID 重拍後沿用舊地圖。
+        guard audio.piece == piece, 
+              audio.isConcerto == wantsStems,
+              audio.lastError == nil else {
+            audio.load(piece, concerto: wantsStems)
+            return
+        }
     }
 }
