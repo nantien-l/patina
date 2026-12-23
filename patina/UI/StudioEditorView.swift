@@ -1,0 +1,315 @@
+import SwiftUI
+
+/// 樂曲工作室編輯器：讓使用者跟著音樂點拍，建立自己的拍點地圖。
+struct StudioEditorView: View {
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var audio: AudioManager
+
+    let track: StudioTrack
+
+    @State private var title: String
+    @State private var composer: String
+    @State private var draft: StudioDraft
+    @State private var isTapping = false
+    @State private var countdownEnd = 0.0
+    @State private var playbackRate: Float = 0.75
+    @State private var beatsPerBar = 1
+    @State private var touchLock = false
+    @State private var showClearConfirmation = false
+    @State private var lastTapFlash = 0.0
+    @State private var studioError: String?
+    @State private var originalPlaybackRate: Float = 1.0
+    @State private var originalClicksEnabled = false
+
+    @FocusState private var padFocused: Bool
+
+    init(track: StudioTrack, audio: AudioManager) {
+        self.track = track
+        self._audio = ObservedObject(wrappedValue: audio)
+        self._title = State(initialValue: track.title)
+        self._composer = State(initialValue: track.composer)
+        self._draft = State(initialValue: StudioDraft(map: track.beatMap))
+        self._beatsPerBar = State(initialValue: track.beatMap?.beatsPerBar ?? 1)
+    }
+
+    var body: some View {
+        ZStack {
+            EbonyBackground()
+
+            VStack(spacing: 24) {
+                // --- 頂部資訊 ---
+                VStack(spacing: 8) {
+                    TextField("曲名", text: $title)
+                        .font(.title2.bold())
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Palette.oldIvory)
+                        .textFieldStyle(.plain)
+
+                    TextField("作曲家", text: $composer)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Palette.oldIvory.opacity(0.7))
+                        .textFieldStyle(.plain)
+
+                    Text(ClipInfo.clock(track.duration))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Palette.horsehair)
+                }
+                .padding(.top, 20)
+
+                // --- 設定區 ---
+                VStack {
+                    lacquerCard(cornerRadius: 24, fill: Palette.frog)
+                        .overlay {
+                            VStack(spacing: 16) {
+                                Text("Tap the first beat of each bar, or mark every beat.")
+                                    .font(.callout)
+                                    .foregroundStyle(Palette.oldIvory.opacity(0.8))
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal)
+
+                                HStack {
+                                    Stepper("每小節 \(beatsPerBar) 拍", value: $beatsPerBar, in: 1...12)
+                                        .foregroundStyle(Palette.oldIvory)
+                                }
+
+                                Picker("錄製速度", selection: $playbackRate) {
+                                    Text("0.5x").tag(Float(0.5))
+                                    Text("0.75x").tag(Float(0.75))
+                                    Text("1.0x").tag(Float(1.0))
+                                }
+                                .pickerStyle(.segmented)
+                                .disabled(isTapping)
+                            }
+                            .padding(20)
+                        }
+                        .frame(maxWidth: 400)
+                }
+
+                // --- 點拍區 ---
+                tapPad
+
+                // --- 操作區 ---
+                HStack(spacing: 16) {
+                    if isTapping {
+                        Button("停止") { finishTapping() }
+                            .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("開始錄製") {
+                            if !draft.taps.isEmpty {
+                                showClearConfirmation = true
+                            } else {
+                                startTapping()
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(studioError != nil)
+                    }
+
+                    if !isTapping {
+                        Button("撤銷") {
+                            draft.undo()
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(draft.taps.isEmpty)
+
+                        Button("清空") {
+                            draft.clear()
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(draft.taps.isEmpty)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .confirmationDialog("清空拍點？", isPresented: $showClearConfirmation) {
+                    Button("清空並重新錄製", role: .destructive) {
+                        startTapping()
+                    }
+                    Button("取消", role: .cancel) { }
+                }
+
+                if !isTapping {
+                    Button("儲存曲目") { save() }
+                        .buttonStyle(.borderedProminent)
+                        .padding(.top, 8)
+                }
+
+                if let studioError {
+                    Text(studioError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .transition(.opacity)
+                }
+            }
+            .padding()
+        }
+        .onAppear {
+            originalPlaybackRate = audio.playbackRate
+            originalClicksEnabled = audio.clicksEnabled
+            audio.load(track.playbackPiece)
+            studioError = audio.lastError
+            padFocused = true
+        }
+        .onDisappear {
+            audio.stop()
+            audio.playbackRate = originalPlaybackRate
+            audio.clicksEnabled = originalClicksEnabled
+        }
+        .onChange(of: isTapping) { _, tapping in
+            if !tapping {
+                // 錄製結束後，更新草稿的拍號設定
+                draft.beatsPerBar = beatsPerBar
+            }
+        }
+        .onChange(of: audio.isPlaying) { _, playing in
+            if !playing && isTapping {
+                finishTapping()
+            }
+        }
+    }
+
+    // MARK: - 點拍區
+
+    private var currentPosition: String {
+        guard let now = audio.audibleSourceTime else { return "---" }
+        
+        let beats = isTapping ? draft.taps : (track.beatMap?.beats ?? [])
+        if beats.isEmpty { return "---" }
+        
+        let bpb = beatsPerBar
+        let beatIndex = beats.lastIndex(where: { $0 <= now }) ?? -1
+        
+        let firstDownbeat = isTapping ? draft.firstDownbeat : (track.beatMap?.firstDownbeat ?? 0)
+        let relativeBeatIndex = beatIndex - firstDownbeat
+        
+        if relativeBeatIndex < 0 {
+            return "Pickup"
+        }
+        
+        let bar = (relativeBeatIndex / bpb) + 1
+        let beat = (relativeBeatIndex % bpb) + 1
+        
+        return "Bar \(bar), Beat \(beat)"
+    }
+
+    private var tapPad: some View {
+        TimelineView(.animation) { _ in
+            let now = AudioManager.now()
+            let glow = reduceMotion ? 0 : max(0, 1 - (now - lastTapFlash) / 0.25)
+            
+            RoundedRectangle(cornerRadius: 32)
+                .fill(Palette.gold.opacity(0.12 + 0.5 * glow))
+                .overlay {
+                    VStack(spacing: 8) {
+                        if isTapping && now < countdownEnd {
+                            let progress = 1.0 - (countdownEnd - now) / 3.0
+                            VStack(spacing: 8) {
+                                Text("\(Int((countdownEnd - now).rounded(.up)))")
+                                    .font(.system(size: 72, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(Palette.oldIvory)
+                                
+                                ProgressView(value: progress)
+                                    .progressViewStyle(.linear)
+                                    .frame(width: 120)
+                                    .tint(Palette.oldIvory)
+                                
+                                Text("準備，音樂即將開始").foregroundStyle(Palette.oldIvory.opacity(0.6))
+                            }
+                        } else {
+                            VStack(spacing: 4) {
+                                Text("\(draft.taps.count)")
+                                    .font(.system(size: 72, weight: .semibold, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(Palette.oldIvory)
+                                
+                                Text(currentPosition)
+                                    .font(.title3.monospacedDigit())
+                                    .foregroundStyle(Palette.oldIvory.opacity(0.6))
+                            }
+                            
+                            if isTapping {
+                                Text("點擊此處，或按空白鍵")
+                                    .font(.callout)
+                                    .foregroundStyle(Palette.oldIvory.opacity(0.6))
+                            } else {
+                                Text("按下「開始錄製」")
+                                    .font(.callout)
+                                    .foregroundStyle(Palette.oldIvory.opacity(0.6))
+                            }
+                        }
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    guard !touchLock else { return }
+                    touchLock = true
+                    recordTap()
+                }
+                .onEnded { _ in touchLock = false }
+        )
+        .focusable()
+        .focused($padFocused)
+        .onKeyPress(.space, phases: .down) { _ in
+            recordTap()
+            return .handled
+        }
+    }
+
+    // MARK: - 邏輯
+
+    private func startTapping() {
+        draft.clear()
+        audio.clicksEnabled = false
+        audio.playbackRate = playbackRate
+        countdownEnd = AudioManager.now() + 3
+        audio.play(fromSourceTime: 0, soundingAt: countdownEnd)
+        isTapping = true
+        padFocused = true
+    }
+
+    private func recordTap() {
+        guard isTapping, AudioManager.now() > countdownEnd - 0.3,
+              let t = audio.audibleSourceTime else { return }
+        
+        draft.record(t, duration: track.duration)
+        lastTapFlash = AudioManager.now()
+    }
+
+    private func finishTapping() {
+        audio.stop()
+        isTapping = false
+    }
+
+    private func save() {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            studioError = "標題不能空白"
+            return
+        }
+
+        let map = draft.makeMap(duration: track.duration)
+        
+        // 驗證：沒有有效地圖時不可覆蓋已完成版本
+        if map == nil && track.beatMap != nil {
+            studioError = "拍點地圖無效，無法覆蓋已完成的版本"
+            return
+        }
+
+        var updatedTrack = track
+        updatedTrack.title = title
+        updatedTrack.composer = composer
+        if let map = map {
+            updatedTrack.beatMap = map
+        }
+
+        do {
+            try app.saveStudioTrack(updatedTrack)
+            studioError = nil
+        } catch {
+            studioError = "儲存失敗：\(error.localizedDescription)"
+        }
+    }
+}
