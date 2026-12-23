@@ -74,6 +74,7 @@ final class AppModel: ObservableObject {
         audio.venue = venue
         let loaded = PieceLibrary.loadAll().filter { !$0.isPlaceholder }
         pieces = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        reloadStudio()
         #if DEBUG
         path = DebugScreen.current?.path ?? []
         selectedTab = DebugScreen.current?.tab ?? .conduct
@@ -156,15 +157,20 @@ final class AppModel: ObservableObject {
     /// 將個人曲目導向至指揮台。
     func conductStudioTrack(id: String) {
         guard let track = studioTracks.first(where: { $0.id == id }),
-              let ready = track.readyPiece,
-              ready.audioURL != nil else {
+              track.readyPiece != nil else {
             studioError = "曲目尚未準備好或音檔遺失"
             return
         }
         
-        selectedTab = .conduct
-        path = [.hall(pieceID: id)]
-        studioError = nil
+        // 確認音檔確實存在於路徑上。
+        if let url = studioStore.audioURL(id: id, file: track.audioFile),
+           FileManager.default.fileExists(atPath: url.path) {
+            selectedTab = .conduct
+            path = [.hall(pieceID: id)]
+            studioError = nil
+        } else {
+            studioError = "音檔遺失，請重新匯入"
+        }
     }
 
     /// 小遊戲能選的片段：節目單上有音檔、親手標過第一拍的樂曲（不含節拍器），照節目單順序。

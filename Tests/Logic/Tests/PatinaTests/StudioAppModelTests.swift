@@ -12,12 +12,12 @@ import Testing
 
     /// 使用專案內現有音檔作為測資。
     func getTestAudioURL() -> URL {
-        // 嘗試從 bundle 找，如果找不到則使用絕對路徑（針對測試環境）。
-        if let url = Bundle.main.url(forResource: "D9-1-ending", withExtension: "m4a") {
-            return url
-        }
-        // 備用路徑：假設測試執行路徑在專案根目錄下
-        let projectRoot = URL(fileURLWithPath: "/Users/lnt/Developer/patina")
+        let currentFile = URL(fileURLWithPath: #filePath)
+        let projectRoot = currentFile.deletingLastPathComponent() // PatinaTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // Logic
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // Root
         return projectRoot.appendingPathComponent("patina/Clips/D9-1-ending.m4a")
     }
 
@@ -58,7 +58,6 @@ import Testing
         
         // 4. 重啟/重讀：驗證狀態恢復。
         let app2 = AppModel(studioStore: store)
-        app2.reloadStudio()
         #expect(app2.studioTracks.count == 1)
         #expect(app2.pieces[readyTrack.id] != nil)
         
@@ -86,8 +85,30 @@ import Testing
         
         // 7. 導覽驗證：無效 ID 不會改變路徑。
         let oldPath = app.path
+        let oldTab = app.selectedTab
         app.conductStudioTrack(id: "invalid-id")
         #expect(app.path == oldPath)
+        #expect(app.selectedTab == oldTab)
         #expect(app.studioError != nil)
+        
+        // 8. 音檔遺失驗證：手動移除音檔後拒絕導覽。
+        let trackID = readyTrack.id
+        // 重新建立 app 以確保狀態乾淨
+        let app3 = AppModel(studioStore: store)
+        // 重新匯入或使用既有 store 載入
+        // 這裡 readyTrack 已經在 store 裡了
+        
+        // 模擬音檔被刪除
+        if let url = store.audioURL(id: trackID, file: readyTrack.audioFile) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        
+        let oldPath3 = app3.path
+        let oldTab3 = app3.selectedTab
+        app3.conductStudioTrack(id: trackID)
+        #expect(app3.path == oldPath3)
+        #expect(app3.selectedTab == oldTab3)
+        #expect(app3.studioError != nil)
+        #expect(app3.studioError?.contains("音檔遺失") == true)
     }
 }
