@@ -112,17 +112,27 @@ struct StudioEditorView: View {
                     // --- 操作區 ---
                     HStack(spacing: 16) {
                         if isTapping {
-                            Button("Stop") { finishTapping() }
-                                .buttonStyle(.borderedProminent)
+                            Button {
+                                finishTapping()
+                            } label: {
+                                Text("Stop")
+                                    .foregroundStyle(Palette.ebony)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Palette.horsehair)
                         } else {
-                            Button("Start recording") {
+                            Button {
                                 if !draft.taps.isEmpty {
                                     showClearConfirmation = true
                                 } else {
                                     startTapping()
                                 }
+                            } label: {
+                                Text("Start recording")
+                                    .foregroundStyle(Palette.ebony)
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(Palette.horsehair)
                             .disabled(audio.lastError != nil)
                         }
 
@@ -153,9 +163,15 @@ struct StudioEditorView: View {
                     }
 
                     if !isTapping {
-                        Button("Save track") { save() }
-                            .buttonStyle(.borderedProminent)
-                            .padding(.top, 8)
+                        Button {
+                            save()
+                        } label: {
+                            Text("Save track")
+                                .foregroundStyle(Palette.ebony)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Palette.horsehair)
+                        .padding(.top, 8)
                     }
 
                     if let studioError {
