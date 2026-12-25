@@ -28,11 +28,10 @@ struct StudioEditorView: View {
     @FocusState private var padFocused: Bool
 
     private var hasUnsavedChanges: Bool {
-        let baselineDraft = track.draft ?? StudioDraft(map: track.beatMap)
-        return title != track.title || 
-               composer != track.composer || 
-               draft != baselineDraft
+        StudioSavePlan.hasChanges(track: track, title: title, composer: composer, draft: draft)
     }
+
+    @Environment(\.scenePhase) private var scenePhase
 
     init(track: StudioTrack, audio: AudioManager) {
         self._track = State(initialValue: track)
@@ -185,6 +184,11 @@ struct StudioEditorView: View {
             audio.stop()
             audio.playbackRate = originalPlaybackRate
             audio.clicksEnabled = originalClicksEnabled
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && !didCommitAndDismiss {
+                persist(.background)
+            }
         }
         .onChange(of: draft) { _, _ in
             if isPreviewing { stopPreview() }
@@ -490,67 +494,45 @@ struct StudioEditorView: View {
     }
 
     private func save() {
-        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            studioError = "標題不能空白"
-            return
-        }
-
         if isPreviewing { stopPreview() }
-
-        let map = draft.makeMap(duration: track.duration)
-        
-        // 驗證：沒有有效地圖時不可覆蓋已完成版本
-        if map == nil && track.beatMap != nil {
-            studioError = "拍點地圖無效，無法覆蓋已完成的版本"
-            return
-        }
-
-        var updatedTrack = track
-        updatedTrack.title = title
-        updatedTrack.composer = composer
-        if let map = map {
-            updatedTrack.beatMap = map
-            updatedTrack.draft = nil // 正式儲存後清除草稿
-            didCommitAndDismiss = true
-        } else {
-            updatedTrack.draft = draft
-        }
-
-        do {
-            try app.saveStudioTrack(updatedTrack)
-            track = updatedTrack
-            studioError = nil
-            if map != nil {
-                dismiss()
-            }
-        } catch {
-            studioError = "儲存失敗：\(error.localizedDescription)"
+        if persist(.commit) {
+            dismiss()
         }
     }
 
     @discardableResult
     private func saveDraft() -> Bool {
-        if didCommitAndDismiss { return true }
-        if !hasUnsavedChanges { return true }
-        
-        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            studioError = "標題不能空白"
-            return false
-        }
-        
-        var updatedTrack = track
-        updatedTrack.title = title
-        updatedTrack.composer = composer
-        
-        if draft != (track.draft ?? StudioDraft(map: track.beatMap)) {
-            updatedTrack.draft = draft
-        }
-        
+        return persist(.close)
+    }
+
+    private func persist(_ intent: StudioSavePlan.Intent) -> Bool {
         do {
-            try app.saveStudioTrack(updatedTrack)
-            track = updatedTrack
-            studioError = nil
-            return true
+            let plan = try StudioSavePlan.make(
+                track: track,
+                title: title,
+                composer: composer,
+                draft: draft,
+                intent: intent,
+                didCommit: didCommitAndDismiss
+            )
+            
+            if let updatedTrack = plan.track {
+                try app.saveStudioTrack(updatedTrack)
+                track = updatedTrack
+                studioError = nil
+            }
+            
+            if plan.isCommit {
+                didCommitAndDismiss = true
+            }
+            
+            return plan.canDismiss
+        } catch let error as StudioSavePlan.Failure {
+            switch error {
+            case .emptyTitle: studioError = "標題不能空白"
+            case .invalidMap: studioError = "拍點地圖無效，無法覆蓋已完成的版本"
+            }
+            return false
         } catch {
             studioError = "儲存失敗：\(error.localizedDescription)"
             return false

@@ -165,3 +165,100 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         return map
     }
 }
+
+/// 儲存計畫：決定是否需要寫入檔案以及儲存後的行為。
+nonisolated struct StudioSavePlan: Equatable, Sendable {
+    enum Intent: Equatable, Sendable {
+        case close, background, commit
+    }
+
+    enum Failure: Error, Equatable, Sendable {
+        case emptyTitle
+        case invalidMap
+    }
+
+    let track: StudioTrack?
+    let canDismiss: Bool
+    let isCommit: Bool
+
+    /// 計算儲存計畫。
+    static func make(
+        track: StudioTrack,
+        title: String,
+        composer: String,
+        draft: StudioDraft,
+        intent: Intent,
+        didCommit: Bool
+    ) throws -> StudioSavePlan {
+        // 1. 若已正式提交成功，則不寫入且允許關閉。
+        if didCommit {
+            return StudioSavePlan(track: nil, canDismiss: true, isCommit: false)
+        }
+
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isTitleEmpty = trimmedTitle.isEmpty
+
+        // 2. 標題檢查
+        if isTitleEmpty {
+            if intent == .close || intent == .commit {
+                throw Failure.emptyTitle
+            }
+            // background 時沿用原曲名，不拋錯。
+        }
+
+        // 3. 建立候選副本
+        var candidate = track
+        candidate.title = isTitleEmpty ? track.title : trimmedTitle
+        candidate.composer = composer
+
+        let baselineDraft = track.draft ?? StudioDraft(map: track.beatMap)
+        let hasDraftChanged = draft != baselineDraft
+
+        // 4. 處理草稿與地圖
+        if intent == .commit {
+            let map = draft.makeMap(duration: track.duration)
+            if let map = map {
+                // 有效地圖：正式寫入並清空草稿。
+                candidate.beatMap = map
+                candidate.draft = nil
+                return StudioSavePlan(track: candidate, canDismiss: true, isCommit: true)
+            } else {
+                // 無效地圖：若已有正式地圖，則禁止覆蓋並拋錯。
+                if track.beatMap != nil {
+                    throw Failure.invalidMap
+                }
+                // 若原先就沒地圖，則退化為保存草稿。
+            }
+        }
+
+        // 5. 保存草稿（close 或 background）
+        if hasDraftChanged {
+            candidate.draft = draft
+        }
+
+        // 6. 判斷是否需要寫入
+        // 若僅修改曲名/作曲家，或修改了草稿，則需要寫入。
+        let needsWrite = (candidate.title != track.title) || 
+                         (candidate.composer != track.composer) || 
+                         hasDraftChanged
+
+        if !needsWrite {
+            return StudioSavePlan(track: nil, canDismiss: (intent == .close), isCommit: false)
+        }
+
+        return StudioSavePlan(
+            track: candidate,
+            canDismiss: (intent == .close),
+            isCommit: false
+        )
+    }
+
+    /// 檢查是否有未儲存的變更。
+    static func hasChanges(track: StudioTrack, title: String, composer: String, draft: StudioDraft) -> Bool {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baselineDraft = track.draft ?? StudioDraft(map: track.beatMap)
+        return trimmedTitle != track.title || 
+               composer != track.composer || 
+               draft != baselineDraft
+    }
+}
