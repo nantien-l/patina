@@ -36,7 +36,7 @@ import Foundation
         draft.record(11.0, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
         
-        // Negative
+        // Negative (too early)
         draft.record(-1.0, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
         
@@ -44,6 +44,50 @@ import Foundation
         draft.record(.infinity, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
     }
+
+    @Test func testDraftRecordingEarlyFirstBeat() {
+        // 1. First beat tolerance (-0.3 to 0)
+        let toleranceValues = [-0.3, -0.1, -0.001, 0.0]
+        for val in toleranceValues {
+            var draft = StudioDraft()
+            draft.record(val, duration: 10.0)
+            #expect(draft.taps == [0.0], "Value \(val) should be normalized to 0.0")
+        }
+        
+        // 2. Rejection of values < -0.3 or non-finite
+        let rejectedValues = [-0.3001, -1.0, Double.nan, Double.infinity, -Double.infinity]
+        for val in rejectedValues {
+            var draft = StudioDraft()
+            draft.record(val, duration: 10.0)
+            #expect(draft.taps == [], "Value \(val) should be rejected")
+        }
+        
+        // 3. Sequence test: -0.2, then negative, 0, 0.079, 0.08
+        var seqDraft = StudioDraft()
+        seqDraft.record(-0.2, duration: 10.0) // [0.0]
+        #expect(seqDraft.taps == [0.0])
+        
+        seqDraft.record(-0.1, duration: 10.0) // Rejected (normalized to 0.0, but 0.0 <= 0.0)
+        seqDraft.record(0.0, duration: 10.0)   // Rejected (0.0 <= 0.0)
+        seqDraft.record(0.079, duration: 10.0) // Rejected (0.079 - 0.0 < 0.08)
+        #expect(seqDraft.taps == [0.0])
+        
+        seqDraft.record(0.08, duration: 10.0)  // Accepted (0.08 - 0.0 >= 0.08)
+        #expect(seqDraft.taps == [0.0, 0.08])
+    }
+
+    @Test func testDraftRecordingDurationBoundaries() {
+        var draft = StudioDraft()
+        
+        // Duration is 0: no matter the time, should not record
+        draft.record(0.0, duration: 0.0)
+        #expect(draft.taps == [])
+        
+        // Time equals duration: should be rejected (normalizedTime < duration)
+        draft.record(10.0, duration: 10.0)
+        #expect(draft.taps == [])
+    }
+
 
     @Test func testPreviewBeats() {
         var draft = StudioDraft()

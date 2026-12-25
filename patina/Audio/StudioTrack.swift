@@ -84,13 +84,15 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         }
     }
 
-    /// 錄製拍點。拒絕非有限值、負值、越界、倒序或連點（< 80ms）。
+    /// 錄製拍點。提前最多 300 毫秒會歸零；早於此值、非有限值、越界、倒序及小於 80 毫秒的連點仍拒絕。
     mutating func record(_ time: Double, duration: Double) {
-        guard time.isFinite, time >= 0, time < duration else { return }
+        guard time.isFinite, time >= -0.3 else { return }
+        let normalizedTime = max(0.0, time)
+        guard normalizedTime < duration else { return }
         if let last = taps.last {
-            guard time > last, (time - last) >= 0.08 else { return }
+            guard normalizedTime > last, (normalizedTime - last) >= 0.08 else { return }
         }
-        taps.append(time)
+        taps.append(normalizedTime)
     }
 
     mutating func undo() {
