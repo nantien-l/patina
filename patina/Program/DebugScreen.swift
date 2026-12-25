@@ -3,7 +3,7 @@ import Foundation
 
 /// 截圖用：啟動時直接打開某個畫面，例如 `-screen podium`。只存在於 Debug 版。
 enum DebugScreen: String {
-    case home, studio, hall, podium, settings, finale, concertoFinale, game, tapper
+    case home, studio, studioEditor, hall, podium, settings, finale, concertoFinale, game, tapper
 
     static var current: DebugScreen? {
         UserDefaults.standard.string(forKey: "screen").flatMap(DebugScreen.init(rawValue:))
@@ -16,7 +16,7 @@ enum DebugScreen: String {
         switch self {
         case .hall: return [.hall(pieceID: Self.pieceID)]
         case .podium: return [.hall(pieceID: Self.pieceID), .podium(pieceID: Self.pieceID)]
-        case .home, .studio, .settings, .finale, .concertoFinale, .tapper, .game: return []
+        case .home, .studio, .studioEditor, .settings, .finale, .concertoFinale, .tapper, .game: return []
         }
     }
 
@@ -24,9 +24,41 @@ enum DebugScreen: String {
     var tab: AppTab {
         switch self {
         case .game: return .downbeat
-        case .studio: return .studio
+        case .studio, .studioEditor: return .studio
         default: return .conduct
         }
+    }
+
+    static let studioSampleID = "studio-00000000-0000-4000-8000-000000000001"
+
+    static func prepareStudioSample(for screen: DebugScreen?, in store: StudioStore) throws {
+        guard let screen = screen, (screen == .studio || screen == .studioEditor) else { return }
+        
+        if try store.load().contains(where: { $0.id == studioSampleID }) {
+            return
+        }
+
+        let sampleFolder = store.folder.appendingPathComponent(studioSampleID, isDirectory: true)
+        guard let audioURL = ClickTrack.audioURL(in: sampleFolder) else {
+            throw StudioStore.StoreError.missingAudioFile
+        }
+        let audioFile = audioURL.lastPathComponent
+
+        let beats = (0..<12).map { ClickTrack.leadIn + Double($0) * 60 / ClickTrack.bpm }
+        let beatMap = BeatMap(beats: beats, beatsPerBar: 3, firstDownbeat: 0)
+        let duration = ClickTrack.leadIn + Double(ClickTrack.bars * ClickTrack.beatsPerBar) * 60 / ClickTrack.bpm
+
+        let track = StudioTrack(
+            id: studioSampleID,
+            title: "Sample Waltz",
+            composer: "Metronome",
+            audioFile: audioFile,
+            duration: duration,
+            createdAt: Date(),
+            beatMap: beatMap,
+            draft: nil
+        )
+        try store.save(track)
     }
 }
 

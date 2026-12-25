@@ -91,7 +91,7 @@ import Testing
         #expect(app.selectedTab == oldTab)
         #expect(app.studioError != nil)
         
-        // 8. 音檔遺失驗證：手動移除音檔後拒絕導覽。
+        // 8. 音檔遺失驗證：手動移除音檔後拒L導覽。
         let trackID = readyTrack.id
         // 重新建立 app 以確保狀態乾淨
         let app3 = AppModel(studioStore: store)
@@ -110,5 +110,43 @@ import Testing
         #expect(app3.selectedTab == oldTab3)
         #expect(app3.studioError != nil)
         #expect(app3.studioError?.contains("音檔遺失") == true)
+    }
+
+    @Test func testStudioSamplePreparation() async throws {
+        let store = makeTestStore()
+        
+        // 1. .home 和 nil 不建立範例
+        try DebugScreen.prepareStudioSample(for: .home, in: store)
+        try DebugScreen.prepareStudioSample(for: nil, in: store)
+        #expect(try store.load().isEmpty)
+        
+        // 2. 建立範例
+        try DebugScreen.prepareStudioSample(for: .studio, in: store)
+        let tracks = try store.load()
+        #expect(tracks.count == 1)
+        let sample = tracks.first
+        #expect(sample != nil)
+        #expect(sample?.id == DebugScreen.studioSampleID)
+        #expect(sample?.isReady == true)
+        #expect(sample?.beatMap?.beatsPerBar == 3)
+        #expect(sample?.beatMap?.beats.count ?? 0 >= 12)
+        #expect(store.audioURL(id: sample?.id ?? "", file: sample?.audioFile ?? "") != nil)
+        
+        // 3. 重複建立不增加數量
+        try DebugScreen.prepareStudioSample(for: .studio, in: store)
+        #expect(try store.load().count == 1)
+        
+        // 4. 建立其他曲目後，範例仍存在且不影響其他曲目
+        let wavURL = getTestAudioURL()
+        let app = AppModel(studioStore: store)
+        _ = try await app.importStudioAudio(from: wavURL)
+        
+        let finalTracks = try store.load()
+        #expect(finalTracks.count == 2)
+        #expect(finalTracks.contains(where: { $0.id == DebugScreen.studioSampleID }))
+        
+        // 5. 驗證 .studioEditor 路由
+        #expect(DebugScreen.studioEditor.tab == .studio)
+        #expect(DebugScreen.studioEditor.path == [])
     }
 }

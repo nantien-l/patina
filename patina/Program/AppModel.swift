@@ -74,6 +74,22 @@ final class AppModel: ObservableObject {
         audio.venue = venue
         let loaded = PieceLibrary.loadAll().filter { !$0.isPlaceholder }
         pieces = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let screen = DebugScreen.current,
+           let idx = args.firstIndex(of: "-screen"),
+           idx + 1 < args.count,
+           args[idx + 1] == "studio" || args[idx + 1] == "studioEditor",
+           studioStore.folder == StudioStore.standard.folder {
+            do {
+                try DebugScreen.prepareStudioSample(for: screen, in: studioStore)
+            } catch {
+                print("⚠️ Debug sample preparation failed: \(error)")
+            }
+        }
+        #endif
+
         reloadStudio()
         #if DEBUG
         path = DebugScreen.current?.path ?? []

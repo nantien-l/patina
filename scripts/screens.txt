@@ -1,5 +1,6 @@
-home
 studio
+studioEditor
+home
 hall
 podium
 settings

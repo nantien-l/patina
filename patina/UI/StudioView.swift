@@ -9,6 +9,10 @@ struct StudioView: View {
     @State private var showDeleteConfirmation = false
     @State private var trackToDelete: String?
 
+    #if DEBUG
+    @State private var debugSampleTriggered = false
+    #endif
+
     private var audioTypes: [UTType] {
         ["m4a", "mp3", "wav", "aif", "aiff", "caf"].compactMap {
             UTType(filenameExtension: $0)
@@ -58,6 +62,16 @@ struct StudioView: View {
             }
             .toolbar(.hidden)
             .disabled(importProgress)
+            .onAppear {
+                #if DEBUG
+                if DebugScreen.current == .studioEditor, !debugSampleTriggered {
+                    if let sample = app.studioTracks.first(where: { $0.id == DebugScreen.studioSampleID }) {
+                        selectedTrack = sample
+                    }
+                    debugSampleTriggered = true
+                }
+                #endif
+            }
             .fileImporter(
                 isPresented: $isImporting,
                 allowedContentTypes: audioTypes,
@@ -164,7 +178,21 @@ struct StudioView: View {
 
     private var trackList: some View {
         LazyVStack(spacing: 16) {
-            ForEach(app.studioTracks) { track in
+            let sortedTracks: [StudioTrack] = {
+                #if DEBUG
+                if DebugScreen.current == .studio || DebugScreen.current == .studioEditor {
+                    let sample = app.studioTracks.first(where: { $0.id == DebugScreen.studioSampleID })
+                    let others = app.studioTracks.filter { $0.id != DebugScreen.studioSampleID }
+                    return (sample != nil ? [sample!] : []) + others
+                } else {
+                    return app.studioTracks
+                }
+                #else
+                return app.studioTracks
+                #endif
+            }()
+
+            ForEach(sortedTracks) { track in
                 trackCard(track: track)
             }
         }
