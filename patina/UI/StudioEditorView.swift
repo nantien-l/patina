@@ -15,16 +15,24 @@ struct StudioEditorView: View {
     @State private var isTapping = false
     @State private var countdownEnd = 0.0
     @State private var playbackRate: Float = 0.75
-    @State private var touchLock = false
+    @GestureState private var padPressed = false
     @State private var showClearConfirmation = false
     @State private var lastTapFlash = 0.0
     @State private var studioError: String?
     @State private var originalPlaybackRate: Float = 1.0
     @State private var isPreviewing = false
     @State private var originalClicksEnabled = false
-    @State private var isSucceeded = false
+    @State private var didCommitAndDismiss = false
+    @State private var showSaveErrorAlert = false
 
     @FocusState private var padFocused: Bool
+
+    private var hasUnsavedChanges: Bool {
+        let baselineDraft = track.draft ?? StudioDraft(map: track.beatMap)
+        return title != track.title || 
+               composer != track.composer || 
+               draft != baselineDraft
+    }
 
     init(track: StudioTrack, audio: AudioManager) {
         self._track = State(initialValue: track)
@@ -45,8 +53,11 @@ struct StudioEditorView: View {
                         HStack {
                             Spacer()
                             Button("關閉") {
-                                saveDraft()
-                                dismiss()
+                                if saveDraft() {
+                                    dismiss()
+                                } else {
+                                    showSaveErrorAlert = true
+                                }
                             }
                             .font(.callout)
                             .foregroundStyle(Palette.horsehair)
@@ -158,7 +169,7 @@ struct StudioEditorView: View {
                 .padding()
             }
         }
-        .interactiveDismissDisabled(draft != track.draft)
+        .interactiveDismissDisabled(hasUnsavedChanges)
         .onAppear {
             originalPlaybackRate = audio.playbackRate
             originalClicksEnabled = audio.clicksEnabled
@@ -167,24 +178,27 @@ struct StudioEditorView: View {
             padFocused = true
         }
         .onDisappear {
-            saveDraft()
+            if !didCommitAndDismiss {
+                saveDraft()
+            }
             if isPreviewing { stopPreview() }
             audio.stop()
             audio.playbackRate = originalPlaybackRate
             audio.clicksEnabled = originalClicksEnabled
         }
-        .onChange(of: isTapping) { _, tapping in
-            // Removed stopPreview() call to avoid interrupting new recording countdown
-        }
         .onChange(of: draft) { _, _ in
             if isPreviewing { stopPreview() }
-            isSucceeded = false
         }
         .onChange(of: audio.isPlaying) { _, playing in
             if !playing {
                 isTapping = false
                 isPreviewing = false
             }
+        }
+        .alert("儲存失敗", isPresented: $showSaveErrorAlert) {
+            Button("確定", role: .cancel) { }
+        } message: {
+            Text(studioError ?? "發生未知錯誤")
         }
     }
 
@@ -291,12 +305,12 @@ struct StudioEditorView: View {
 
     private func mapErrorHint(cleaned: [Double]) -> String {
         if cleaned.count < 2 {
-            return "Insufficient valid beats."
+            return "有效拍點不足兩個"
         }
-        if draft.firstDownbeat < 0 || draft.firstDownbeat >= cleaned.count {
-            return "First downbeat out of range."
+        if draft.resolvedFirstDownbeat(duration: track.duration) == nil {
+            return "強拍定位失效，請調整首拍索引或平移量"
         }
-        return "Invalid beat map."
+        return "拍點地圖無效"
     }
 
     private func beatCircle(index: Int, startIdx: Int, map: BeatMap) -> some View {
@@ -397,15 +411,17 @@ struct StudioEditorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .gesture(
+        .simultaneousGesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    guard !touchLock else { return }
-                    touchLock = true
-                    recordTap()
+                .updating($padPressed) { value, state, _ in
+                    state = true
                 }
-                .onEnded { _ in touchLock = false }
         )
+        .onChange(of: padPressed) { _, pressed in
+            if pressed {
+                recordTap()
+            }
+        }
         .focusable()
         .focused($padFocused)
         .onKeyPress(.space, phases: .down) { _ in
@@ -461,8 +477,11 @@ struct StudioEditorView: View {
         guard isTapping, AudioManager.now() > countdownEnd - 0.3,
               let t = audio.audibleSourceTime else { return }
         
+        let previousCount = draft.taps.count
         draft.record(t, duration: track.duration)
-        lastTapFlash = AudioManager.now()
+        if draft.taps.count > previousCount {
+            lastTapFlash = AudioManager.now()
+        }
     }
 
     private func finishTapping() {
@@ -492,6 +511,7 @@ struct StudioEditorView: View {
         if let map = map {
             updatedTrack.beatMap = map
             updatedTrack.draft = nil // 正式儲存後清除草稿
+            didCommitAndDismiss = true
         } else {
             updatedTrack.draft = draft
         }
@@ -499,7 +519,6 @@ struct StudioEditorView: View {
         do {
             try app.saveStudioTrack(updatedTrack)
             track = updatedTrack
-            isSucceeded = true
             studioError = nil
             if map != nil {
                 dismiss()
@@ -509,15 +528,32 @@ struct StudioEditorView: View {
         }
     }
 
-    private func saveDraft() {
-        if isSucceeded { return }
-        if draft == track.draft { return }
+    @discardableResult
+    private func saveDraft() -> Bool {
+        if didCommitAndDismiss { return true }
+        if !hasUnsavedChanges { return true }
+        
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            studioError = "標題不能空白"
+            return false
+        }
         
         var updatedTrack = track
         updatedTrack.title = title
         updatedTrack.composer = composer
-        updatedTrack.draft = draft
         
-        try? app.saveStudioTrack(updatedTrack)
+        if draft != (track.draft ?? StudioDraft(map: track.beatMap)) {
+            updatedTrack.draft = draft
+        }
+        
+        do {
+            try app.saveStudioTrack(updatedTrack)
+            track = updatedTrack
+            studioError = nil
+            return true
+        } catch {
+            studioError = "儲存失敗：\(error.localizedDescription)"
+            return false
+        }
     }
 }

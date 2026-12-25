@@ -104,17 +104,36 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         shiftMs = 0
     }
 
-    /// 應用平移並清理拍點（四捨五入至毫秒，移除越界與重複點）。
-    func cleanedBeats(duration: Double) -> [Double] {
+    private func cleanedEntries(duration: Double) -> [(originalIndex: Int, time: Double)] {
         let shift = shiftMs / 1000.0
-        var result: [Double] = []
-        for t in taps {
+        var result: [(originalIndex: Int, time: Double)] = []
+        for (index, t) in taps.enumerated() {
             let shifted = ((t + shift) * 1000.0).rounded() / 1000.0
             if shifted < 0 || shifted >= duration { continue }
-            if let last = result.last, shifted == last { continue }
-            result.append(shifted)
+            if let last = result.last, shifted == last.time { continue }
+            result.append((originalIndex: index, time: shifted))
         }
         return result
+    }
+
+    /// 應用平移並清理拍點（四捨五入至毫秒，移除越界與重複點）。
+    func cleanedBeats(duration: Double) -> [Double] {
+        cleanedEntries(duration: duration).map { $0.time }
+    }
+
+    /// 修正平移後的強拍索引。
+    func resolvedFirstDownbeat(duration: Double) -> Int? {
+        guard firstDownbeat >= 0, firstDownbeat < taps.count else { return nil }
+        
+        let entries = cleanedEntries(duration: duration)
+        let bpb = max(1, min(12, beatsPerBar))
+        
+        for (index, entry) in entries.enumerated() {
+            if entry.originalIndex >= firstDownbeat && (entry.originalIndex - firstDownbeat) % bpb == 0 {
+                return index
+            }
+        }
+        return nil
     }
 
     /// 獲取清理後的拍點預覽（最多 limit 個）。
@@ -131,13 +150,14 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         
         // 拍號限制 1-12
         let bpb = max(1, min(12, beatsPerBar))
-        // firstDownbeat 必須在拍點範圍內
-        guard firstDownbeat >= 0, firstDownbeat < beats.count else { return nil }
+        
+        // 修正強拍索引
+        guard let resolvedDownbeat = resolvedFirstDownbeat(duration: duration) else { return nil }
         
         let map = BeatMap(
             beats: beats,
             beatsPerBar: bpb,
-            firstDownbeat: firstDownbeat
+            firstDownbeat: resolvedDownbeat
         )
         
         // 最終驗證

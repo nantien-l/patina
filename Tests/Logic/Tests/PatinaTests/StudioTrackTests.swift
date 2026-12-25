@@ -138,7 +138,6 @@ import Foundation
 
     @Test func testDraftUndoAndClearResets() {
         var draft = StudioDraft()
-        let duration = 10.0
         draft.taps = [1.0, 2.0, 3.0]
         draft.firstDownbeat = 2
         draft.shiftMs = 100.0
@@ -279,5 +278,58 @@ import Foundation
         
         let map = draft.makeMap(duration: duration)
         #expect(map == nil, "Map should be nil if firstDownbeat is out of bounds")
+    }
+
+    @Test func testDownbeatShiftingRegression() {
+        var draft = StudioDraft()
+        let duration = 4.0
+        draft.taps = [0.1, 0.6, 1.1, 1.6, 2.1, 2.6]
+        draft.beatsPerBar = 4
+        draft.shiftMs = -200 // -0.2s
+        
+        // Scenario 1: firstDownbeat = 2
+        // Cleaned: [0.4(1), 0.9(2), 1.4(3), 1.9(4), 2.4(5)]
+        // Original index 2 is at cleaned index 1.
+        draft.firstDownbeat = 2
+        let map1 = draft.makeMap(duration: duration)
+        #expect(map1 != nil)
+        #expect(map1?.firstDownbeat == 1)
+        #expect(map1?.beats[1] == 0.9)
+        #expect(map1?.isDownbeat(1) == true)
+        
+        // Scenario 2: firstDownbeat = 0
+        // Original index 0 is removed. Next downbeat is original index 4.
+        // Original index 4 is at cleaned index 3.
+        draft.firstDownbeat = 0
+        let map2 = draft.makeMap(duration: duration)
+        #expect(map2 != nil)
+        #expect(map2?.firstDownbeat == 3)
+        #expect(map2?.beats[3] == 1.9)
+        #expect(map2?.isDownbeat(3) == true)
+        
+        // Scenario 3: First downbeat removed, no other downbeats available
+        draft.taps = [0.1, 0.6, 1.1] // Cleaned: [0.4(1), 0.9(2)]
+        draft.firstDownbeat = 0
+        #expect(draft.makeMap(duration: duration) == nil)
+        
+        // Scenario 4: Positive shift, head index unchanged
+        draft.taps = [0.1, 0.6, 1.1, 1.6, 2.1, 2.6]
+        draft.shiftMs = 200 // +0.2s
+        draft.firstDownbeat = 0
+        let map4 = draft.makeMap(duration: duration)
+        #expect(map4?.firstDownbeat == 0)
+        
+        // Scenario 5: shiftMs reset to 0
+        draft.shiftMs = 0
+        draft.firstDownbeat = 2
+        let map5 = draft.makeMap(duration: duration)
+        #expect(map5?.firstDownbeat == 2)
+        
+        // Consistency and Immutability
+        let map6 = draft.makeMap(duration: duration)
+        #expect(map5 == map6) // Repeated call doesn't change anything
+        
+        let preview = draft.previewBeats(duration: duration)
+        #expect(map5?.beats == preview)
     }
 }
