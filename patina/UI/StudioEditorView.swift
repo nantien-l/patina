@@ -51,7 +51,7 @@ struct StudioEditorView: View {
                     VStack(spacing: 8) {
                         HStack {
                             Spacer()
-                            Button("關閉") {
+                            Button("Close") {
                                 if saveDraft() {
                                     dismiss()
                                 } else {
@@ -62,13 +62,13 @@ struct StudioEditorView: View {
                             .foregroundStyle(Palette.horsehair)
                         }
                         
-                        TextField("曲名", text: $title)
+                        TextField("Title", text: $title)
                             .font(.title2.bold())
                             .multilineTextAlignment(.center)
                             .foregroundStyle(Palette.oldIvory)
                             .textFieldStyle(.plain)
 
-                        TextField("作曲家", text: $composer)
+                        TextField("Composer", text: $composer)
                             .font(.subheadline)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(Palette.oldIvory.opacity(0.7))
@@ -89,11 +89,11 @@ struct StudioEditorView: View {
                             .padding(.horizontal)
 
                         HStack {
-                            Stepper("每小節 \(draft.beatsPerBar) 拍", value: $draft.beatsPerBar, in: 1...12)
+                            Stepper("Beats per bar: \(draft.beatsPerBar)", value: $draft.beatsPerBar, in: 1...12)
                                 .foregroundStyle(Palette.oldIvory)
                         }
 
-                        Picker("錄製速度", selection: $playbackRate) {
+                        Picker("Recording speed", selection: $playbackRate) {
                             Text("0.5x").tag(Float(0.5))
                             Text("0.75x").tag(Float(0.75))
                             Text("1.0x").tag(Float(1.0))
@@ -112,10 +112,10 @@ struct StudioEditorView: View {
                     // --- 操作區 ---
                     HStack(spacing: 16) {
                         if isTapping {
-                            Button("停止") { finishTapping() }
+                            Button("Stop") { finishTapping() }
                                 .buttonStyle(.borderedProminent)
                         } else {
-                            Button("開始錄製") {
+                            Button("Start recording") {
                                 if !draft.taps.isEmpty {
                                     showClearConfirmation = true
                                 } else {
@@ -127,13 +127,13 @@ struct StudioEditorView: View {
                         }
 
                         if !isTapping {
-                            Button("撤銷") {
+                            Button("Undo") {
                                 draft.undo()
                             }
                             .buttonStyle(.bordered)
                             .disabled(draft.taps.isEmpty)
 
-                            Button("清空") {
+                            Button("Clear") {
                                 draft.clear()
                             }
                             .buttonStyle(.bordered)
@@ -141,11 +141,11 @@ struct StudioEditorView: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .confirmationDialog("清空拍點？", isPresented: $showClearConfirmation) {
-                        Button("清空並重新錄製", role: .destructive) {
+                    .confirmationDialog("Clear beats?", isPresented: $showClearConfirmation) {
+                        Button("Clear and record again", role: .destructive) {
                             startTapping()
                         }
-                        Button("取消", role: .cancel) { }
+                        Button("Cancel", role: .cancel) { }
                     }
 
                     if !isTapping {
@@ -153,7 +153,7 @@ struct StudioEditorView: View {
                     }
 
                     if !isTapping {
-                        Button("儲存曲目") { save() }
+                        Button("Save track") { save() }
                             .buttonStyle(.borderedProminent)
                             .padding(.top, 8)
                     }
@@ -173,7 +173,9 @@ struct StudioEditorView: View {
             originalPlaybackRate = audio.playbackRate
             originalClicksEnabled = audio.clicksEnabled
             audio.load(track.playbackPiece)
-            studioError = audio.lastError
+            if audio.lastError != nil {
+                studioError = "Could not load this audio file."
+            }
             padFocused = true
         }
         .onDisappear {
@@ -199,10 +201,10 @@ struct StudioEditorView: View {
                 isPreviewing = false
             }
         }
-        .alert("儲存失敗", isPresented: $showSaveErrorAlert) {
-            Button("確定", role: .cancel) { }
+        .alert("Save failed", isPresented: $showSaveErrorAlert) {
+            Button("OK", role: .cancel) { }
         } message: {
-            Text(studioError ?? "發生未知錯誤")
+            Text(studioError ?? "An unknown error occurred.")
         }
     }
 
@@ -226,7 +228,7 @@ struct StudioEditorView: View {
                 VStack(spacing: 12) {
                     HStack {
                         if let map = map {
-                            Text("有效拍點：\(map.beats.count)")
+                            Text("Valid beats: \(map.beats.count)")
                                 .font(.callout.monospacedDigit())
                                 .foregroundStyle(Palette.oldIvory)
                         } else {
@@ -237,7 +239,7 @@ struct StudioEditorView: View {
                         Spacer()
                         
                         if isPreviewing {
-                            Button("停止試聽") { stopPreview() }
+                            Button("Stop preview") { stopPreview() }
                                 .font(.callout)
                                 .foregroundStyle(Palette.gold)
                         } else {
@@ -259,7 +261,7 @@ struct StudioEditorView: View {
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel("最近 \(beats.count) 拍，其中每小節第一拍以金黃色標記。")
+                        .accessibilityLabel("Last \(beats.count) beats. The first beat of each bar is marked in gold.")
                     } else {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
@@ -277,8 +279,8 @@ struct StudioEditorView: View {
                     VStack(spacing: 16) {
                         // 首拍索引
                         VStack(alignment: .leading) {
-                            Text("首拍索引").font(.caption2).foregroundStyle(Palette.horsehair)
-                            Stepper("第 \(draft.firstDownbeat + 1) 拍", value: $draft.firstDownbeat, in: 0...max(0, draft.taps.count - 1))
+                            Text("First downbeat").font(.caption2).foregroundStyle(Palette.horsehair)
+                            Stepper("Beat \(draft.firstDownbeat + 1)", value: $draft.firstDownbeat, in: 0...max(0, draft.taps.count - 1))
                                 .foregroundStyle(Palette.oldIvory)
                         }
                         
@@ -309,12 +311,12 @@ struct StudioEditorView: View {
 
     private func mapErrorHint(cleaned: [Double]) -> String {
         if cleaned.count < 2 {
-            return "有效拍點不足兩個"
+            return "At least two valid beats are required."
         }
         if draft.resolvedFirstDownbeat(duration: track.duration) == nil {
-            return "強拍定位失效，請調整首拍索引或平移量"
+            return "Adjust the first downbeat or timing offset."
         }
-        return "拍點地圖無效"
+        return "The beat map is invalid."
     }
 
     private func beatCircle(index: Int, startIdx: Int, map: BeatMap) -> some View {
@@ -387,7 +389,8 @@ struct StudioEditorView: View {
                                     .frame(width: 120)
                                     .tint(Palette.oldIvory)
                                 
-                                Text("準備，音樂即將開始").foregroundStyle(Palette.oldIvory.opacity(0.6))
+                                Text("Get ready. The music will start soon.")
+                                    .foregroundStyle(Palette.oldIvory.opacity(0.6))
                             }
                         } else {
                             VStack(spacing: 4) {
@@ -401,11 +404,11 @@ struct StudioEditorView: View {
                             }
                             
                             if isTapping {
-                                Text("點擊此處，或按空白鍵")
+                                Text("Tap here or press the space bar.")
                                     .font(.callout)
                                     .foregroundStyle(Palette.oldIvory.opacity(0.6))
                             } else {
-                                Text("按下「開始錄製」")
+                                Text("Press Start recording.")
                                     .font(.callout)
                                     .foregroundStyle(Palette.oldIvory.opacity(0.6))
                             }
@@ -449,7 +452,7 @@ struct StudioEditorView: View {
             studioError = nil
         } else {
             isPreviewing = false
-            studioError = audio.lastError ?? "播放失敗"
+            studioError = "Could not start playback. Please try again."
         }
     }
 
@@ -473,7 +476,7 @@ struct StudioEditorView: View {
             studioError = nil
         } else {
             isTapping = false
-            studioError = audio.lastError ?? "播放失敗"
+            studioError = "Could not start playback. Please try again."
         }
     }
 
@@ -529,12 +532,12 @@ struct StudioEditorView: View {
             return plan.canDismiss
         } catch let error as StudioSavePlan.Failure {
             switch error {
-            case .emptyTitle: studioError = "標題不能空白"
-            case .invalidMap: studioError = "拍點地圖無效，無法覆蓋已完成的版本"
+            case .emptyTitle: studioError = "Title cannot be empty."
+            case .invalidMap: studioError = "An invalid beat map cannot replace the saved version."
             }
             return false
         } catch {
-            studioError = "儲存失敗：\(error.localizedDescription)"
+            studioError = "Could not save this track. Please try again."
             return false
         }
     }

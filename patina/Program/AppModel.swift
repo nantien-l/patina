@@ -130,7 +130,7 @@ final class AppModel: ObservableObject {
             pieces = currentPieces
             studioError = nil
         } catch {
-            studioError = "載入個人曲目失敗：\(error.localizedDescription)"
+            studioError = "Could not load your Studio tracks."
         }
     }
 
@@ -174,7 +174,7 @@ final class AppModel: ObservableObject {
     func conductStudioTrack(id: String) {
         guard let track = studioTracks.first(where: { $0.id == id }),
               track.readyPiece != nil else {
-            studioError = "曲目尚未準備好或音檔遺失"
+            studioError = "This track is not ready or its audio file is missing."
             return
         }
         
@@ -185,7 +185,7 @@ final class AppModel: ObservableObject {
             path = [.hall(pieceID: id)]
             studioError = nil
         } else {
-            studioError = "音檔遺失，請重新匯入"
+            studioError = "The audio file is missing. Please import it again."
         }
     }
 

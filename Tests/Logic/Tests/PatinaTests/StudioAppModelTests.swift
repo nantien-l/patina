@@ -89,27 +89,36 @@ import Testing
         app.conductStudioTrack(id: "invalid-id")
         #expect(app.path == oldPath)
         #expect(app.selectedTab == oldTab)
-        #expect(app.studioError != nil)
+        #expect(app.studioError == "This track is not ready or its audio file is missing.")
         
         // 8. 音檔遺失驗證：手動移除音檔後拒L導覽。
-        let trackID = readyTrack.id
-        // 重新建立 app 以確保狀態乾淨
         let app3 = AppModel(studioStore: store)
-        // 重新匯入或使用既有 store 載入
-        // 這裡 readyTrack 已經在 store 裡了
+        let track4 = try await app3.importStudioAudio(from: wavURL)
+        var readyTrack4 = track4
+        readyTrack4.beatMap = BeatMap(beats: [0.1, 0.5, 0.9], beatsPerBar: 3, firstDownbeat: 0)
+        readyTrack4 = StudioTrack(
+            id: readyTrack4.id,
+            title: readyTrack4.title,
+            composer: readyTrack4.composer,
+            audioFile: readyTrack4.audioFile,
+            duration: 1.0,
+            createdAt: readyTrack4.createdAt,
+            beatMap: readyTrack4.beatMap
+        )
+        try app3.saveStudioTrack(readyTrack4)
+        let trackID4 = readyTrack4.id
         
         // 模擬音檔被刪除
-        if let url = store.audioURL(id: trackID, file: readyTrack.audioFile) {
+        if let url = store.audioURL(id: trackID4, file: readyTrack4.audioFile) {
             try? FileManager.default.removeItem(at: url)
         }
         
         let oldPath3 = app3.path
         let oldTab3 = app3.selectedTab
-        app3.conductStudioTrack(id: trackID)
+        app3.conductStudioTrack(id: trackID4)
         #expect(app3.path == oldPath3)
         #expect(app3.selectedTab == oldTab3)
-        #expect(app3.studioError != nil)
-        #expect(app3.studioError?.contains("音檔遺失") == true)
+        #expect(app3.studioError == "The audio file is missing. Please import it again.")
     }
 
     @Test func testStudioSamplePreparation() async throws {
