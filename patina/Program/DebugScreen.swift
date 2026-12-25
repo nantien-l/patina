@@ -34,31 +34,52 @@ enum DebugScreen: String {
     static func prepareStudioSample(for screen: DebugScreen?, in store: StudioStore) throws {
         guard let screen = screen, (screen == .studio || screen == .studioEditor) else { return }
         
-        if try store.load().contains(where: { $0.id == studioSampleID }) {
-            return
-        }
+        let existingSample = try store.load().first(where: { $0.id == studioSampleID })
 
+        let audioFileName = "Sample-Waltz.wav"
         let sampleFolder = store.folder.appendingPathComponent(studioSampleID, isDirectory: true)
-        guard let audioURL = ClickTrack.audioURL(in: sampleFolder) else {
+        guard let audioURL = ClickTrack.audioURL(in: sampleFolder, fileName: audioFileName, beatsPerBar: 3, bars: 4) else {
             throw StudioStore.StoreError.missingAudioFile
         }
         let audioFile = audioURL.lastPathComponent
 
         let beats = (0..<12).map { ClickTrack.leadIn + Double($0) * 60 / ClickTrack.bpm }
         let beatMap = BeatMap(beats: beats, beatsPerBar: 3, firstDownbeat: 0)
-        let duration = ClickTrack.leadIn + Double(ClickTrack.bars * ClickTrack.beatsPerBar) * 60 / ClickTrack.bpm
+        let duration = ClickTrack.leadIn + Double(12) * 60 / ClickTrack.bpm
 
-        let track = StudioTrack(
-            id: studioSampleID,
-            title: "Sample Waltz",
-            composer: "Metronome",
-            audioFile: audioFile,
-            duration: duration,
-            createdAt: Date(),
-            beatMap: beatMap,
-            draft: nil
-        )
-        try store.save(track)
+        if let existing = existingSample {
+            // 檢查是否為舊範例：使用舊預設檔名、原始地圖、無草稿
+            let isOldDefaultFile = existing.audioFile == ClickTrack.piece.audioFile
+            let isOriginalMap = existing.beatMap?.beats == beats && existing.beatMap?.beatsPerBar == 3
+            let hasNoDraft = existing.draft == nil
+            
+            if isOldDefaultFile && isOriginalMap && hasNoDraft {
+                let track = StudioTrack(
+                    id: studioSampleID,
+                    title: "Sample Waltz",
+                    composer: "Metronome",
+                    audioFile: audioFile,
+                    duration: duration,
+                    createdAt: existing.createdAt,
+                    beatMap: beatMap,
+                    draft: nil
+                )
+                try store.save(track)
+            }
+        } else {
+            // 全新建立
+            let track = StudioTrack(
+                id: studioSampleID,
+                title: "Sample Waltz",
+                composer: "Metronome",
+                audioFile: audioFile,
+                duration: duration,
+                createdAt: Date(),
+                beatMap: beatMap,
+                draft: nil
+            )
+            try store.save(track)
+        }
     }
 }
 

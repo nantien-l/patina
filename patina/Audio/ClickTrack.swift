@@ -24,12 +24,17 @@ nonisolated enum ClickTrack {
 
     /// 音檔位置；還沒做過（或被系統清掉、內容不完整）就現在做一個。
     static func audioURL(in folder: URL = .cachesDirectory) -> URL? {
-        let url = folder.appending(path: piece.audioFile)
+        return audioURL(in: folder, fileName: piece.audioFile, beatsPerBar: Self.beatsPerBar, bars: Self.bars)
+    }
+
+    static func audioURL(in folder: URL, fileName: String, beatsPerBar: Int, bars: Int) -> URL? {
+        let url = folder.appending(path: fileName)
+        let expectedSize = calculateFileSize(beatsPerBar: beatsPerBar, bars: bars)
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int
-        if size == fileSize { return url }
+        if size == expectedSize { return url }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try wav().write(to: url, options: .atomic)
+            try wav(beatsPerBar: beatsPerBar, bars: bars).write(to: url, options: .atomic)
             return url
         } catch {
             print("⚠️ 節拍器音檔寫不進去：\(error)")
@@ -41,25 +46,36 @@ nonisolated enum ClickTrack {
 
     private static let sampleRate = 44_100
     private static let headerSize = 44
-    private static let framesPerBeat = Int(Double(sampleRate) * 60 / bpm)
-    private static let leadInFrames = Int(Double(sampleRate) * leadIn)
-    private static let dataSize = (leadInFrames + bars * beatsPerBar * framesPerBeat) * 2
-    private static let fileSize = headerSize + dataSize
 
-    private static func wav() -> Data {
-        // 每小節都一樣，所以只算一小節，再重複貼上。
+    private static func calculateFileSize(beatsPerBar: Int, bars: Int) -> Int {
+        let framesPerBeat = Int(Double(sampleRate) * 60 / bpm)
+        let leadInFrames = Int(Double(sampleRate) * leadIn)
+        let dataSize = (leadInFrames + bars * beatsPerBar * framesPerBeat) * 2
+        return headerSize + dataSize
+    }
+
+    private static func wav(beatsPerBar: Int, bars: Int) -> Data {
+        let framesPerBeat = Int(Double(sampleRate) * 60 / bpm)
+        let leadInFrames = Int(Double(sampleRate) * leadIn)
+        let dataSize = (leadInFrames + bars * beatsPerBar * framesPerBeat) * 2
+        let fileSize = headerSize + dataSize
+
         var bar = Data(capacity: beatsPerBar * framesPerBeat * 2)
-        for beat in 0..<beatsPerBar { bar.append(click(isDownbeat: beat == 0)) }
+        for beat in 0..<beatsPerBar {
+            bar.append(click(isDownbeat: beat == 0, framesPerBeat: framesPerBeat))
+        }
 
         var data = Data(capacity: fileSize)
-        data.append(header())
+        data.append(header(fileSize: fileSize, dataSize: dataSize))
         data.append(Data(count: leadInFrames * 2))
-        for _ in 0..<bars { data.append(bar) }
+        for _ in 0..<bars {
+            data.append(bar)
+        }
         return data
     }
 
     /// 一拍：短促的「嗒」，後面是安靜。小節第一拍高音（A6），其他拍低一點（D6）。
-    private static func click(isDownbeat: Bool) -> Data {
+    private static func click(isDownbeat: Bool, framesPerBeat: Int) -> Data {
         let frequency = isDownbeat ? 1760.0 : 1175.0
         let gain = isDownbeat ? 0.8 : 0.55
         var samples = [Int16](repeating: 0, count: framesPerBeat)
@@ -70,7 +86,7 @@ nonisolated enum ClickTrack {
         return samples.withUnsafeBytes { Data($0) }
     }
 
-    private static func header() -> Data {
+    private static func header(fileSize: Int, dataSize: Int) -> Data {
         var data = Data()
         func text(_ value: String) { data.append(contentsOf: value.utf8) }
         func number<T: FixedWidthInteger>(_ value: T) {
