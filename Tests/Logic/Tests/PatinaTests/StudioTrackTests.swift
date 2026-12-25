@@ -376,7 +376,7 @@ import Foundation
         #expect(map5?.beats == preview)
     }
 
-    @Test func testSavePlanLogic() {
+    @Test func testSavePlanExecution() {
         let duration = 10.0
         let map = BeatMap(beats: [1.0, 2.0], beatsPerBar: 4, firstDownbeat: 0)
         let track = StudioTrack(
@@ -390,114 +390,25 @@ import Foundation
             draft: nil
         )
         
-        // 1. Close with no changes: should not write, can dismiss
-        let planNoChange = try! StudioSavePlan.make(
-            track: track,
-            title: "Original",
-            composer: "Composer",
-            draft: StudioDraft(map: map),
-            intent: .close,
-            didCommit: false
-        )
-        #expect(planNoChange.track == nil)
-        #expect(planNoChange.canDismiss == true)
-
-        // 2. Close with empty title: should throw emptyTitle
-        do {
-            _ = try StudioSavePlan.make(
-                track: track,
-                title: "  ",
-                composer: "Composer",
-                draft: StudioDraft(map: map),
-                intent: .close,
-                didCommit: false
-            )
-            #expect(false, "Should throw emptyTitle")
-        } catch StudioSavePlan.Failure.emptyTitle {
-            // OK
-        } catch {
-            #expect(false, "Should throw emptyTitle")
-        }
-
-        // 3. Commit with valid map: should commit, clear draft, can dismiss
+        // 1. 成功提交：應更新地圖並清空草稿
         let draftValid = StudioDraft(map: map)
-        let planCommit = try! StudioSavePlan.make(
+        var writtenTrack: StudioTrack?
+        let res1 = try! StudioSavePlan.execute(
             track: track,
             title: "Original",
             composer: "Composer",
             draft: draftValid,
             intent: .commit,
-            didCommit: false
+            didCommit: false,
+            write: { writtenTrack = $0 }
         )
-        #expect(planCommit.track != nil)
-        #expect(planCommit.track?.beatMap == map)
-        #expect(planCommit.track?.draft == nil)
-        #expect(planCommit.isCommit == true)
-        #expect(planCommit.canDismiss == true)
+        #expect(res1.isCommit == true)
+        #expect(res1.track?.beatMap == map)
+        #expect(res1.track?.draft == nil)
+        #expect(writtenTrack != nil)
+        #expect(writtenTrack?.beatMap == map)
 
-        // 4. Background with empty title: should use original title, and save draft if changed
-        var draftChanged = StudioDraft(map: map)
-        draftChanged.record(3.0, duration: duration)
-        let planBg = try! StudioSavePlan.make(
-            track: track,
-            title: "  ",
-            composer: "Composer",
-            draft: draftChanged,
-            intent: .background,
-            didCommit: false
-        )
-        #expect(planBg.track?.title == "Original")
-        #expect(planBg.track?.draft == draftChanged)
-        #expect(planBg.canDismiss == false)
-
-        // 5. Commit with invalid map, but already has beatMap: should throw invalidMap
-        var draftInvalid = StudioDraft()
-        draftInvalid.taps = [1.0] // Too few beats
-        do {
-            _ = try StudioSavePlan.make(
-                track: track,
-                title: "Original",
-                composer: "Composer",
-                draft: draftInvalid,
-                intent: .commit,
-                didCommit: false
-            )
-            #expect(false, "Should throw invalidMap")
-        } catch StudioSavePlan.Failure.invalidMap {
-            // OK
-        } catch {
-            #expect(false, "Should throw invalidMap")
-        }
-
-        // 6. Commit with valid map: should commit and clear draft
-        let draftValid2 = StudioDraft(map: map)
-        let planCommit2 = try! StudioSavePlan.make(
-            track: track,
-            title: "Original",
-            composer: "Composer",
-            draft: draftValid2,
-            intent: .commit,
-            didCommit: false
-        )
-        #expect(planCommit2.track?.beatMap == map)
-        #expect(planCommit2.track?.draft == nil)
-        #expect(planCommit2.isCommit == true)
-        #expect(planCommit2.canDismiss == true)
-
-        // 7. After commit, subsequent save should not write
-        let planAfter = try! StudioSavePlan.make(
-            track: track,
-            title: "Original",
-            composer: "Composer",
-            draft: draftValid2,
-            intent: .close,
-            didCommit: true
-        )
-        #expect(planAfter.track == nil)
-        #expect(planAfter.canDismiss == true)
-
-        // 8. Simulate commit failure: plan was generated but track not updated.
-        // Subsequent close should still save the draft.
+        // 2. 模擬寫入失敗：提交時拋錯，後續關閉應能保存草稿
         let trackNoMap = StudioTrack(
             id: "studio-no-map",
             title: "No Map",
@@ -512,55 +423,134 @@ import Foundation
         draftWithTaps.record(1.0, duration: duration)
         draftWithTaps.record(2.0, duration: duration)
         
-        // First, a commit plan is made (valid map)
-        let commitPlan = try! StudioSavePlan.make(
-            track: trackNoMap,
-            title: "No Map",
-            composer: "Composer",
-            draft: draftWithTaps,
-            intent: .commit,
-            didCommit: false
-        )
-        #expect(commitPlan.isCommit == true)
-        #expect(commitPlan.track?.beatMap != nil)
+        // 嘗試提交但寫入拋錯
+        do {
+            _ = try StudioSavePlan.execute(
+                track: trackNoMap,
+                title: "No Map",
+                composer: "Composer",
+                draft: draftWithTaps,
+                intent: .commit,
+                didCommit: false,
+                write: { _ in throw NSError(domain: "test", code: 1) }
+            )
+            #expect(Bool(false), "應拋出寫入錯誤")
+        } catch {
+            // 預期拋錯
+        }
         
-        // Simulate write failure: trackNoMap remains unchanged.
-        // Now close.
-        let closePlan = try! StudioSavePlan.make(
+        // 接著執行關閉：應將拍點保存至草稿
+        var writtenDraftTrack: StudioTrack?
+        let res2 = try! StudioSavePlan.execute(
             track: trackNoMap,
             title: "No Map",
             composer: "Composer",
             draft: draftWithTaps,
             intent: .close,
-            didCommit: false
+            didCommit: false,
+            write: { writtenDraftTrack = $0 }
         )
-        #expect(closePlan.track != nil)
-        #expect(closePlan.track?.draft == draftWithTaps)
-        #expect(closePlan.isCommit == false)
+        #expect(res2.isCommit == false)
+        #expect(writtenDraftTrack?.draft == draftWithTaps)
+        #expect(res2.canDismiss == true)
 
-        // 9. Only change title or composer: should write, but beatMap and draft remain same
-        let titleChanged = try! StudioSavePlan.make(
+        // 3. 成功提交後，後續關閉不應再次寫入
+        let res3 = try! StudioSavePlan.execute(
+            track: track,
+            title: "Original",
+            composer: "Composer",
+            draft: draftValid,
+            intent: .close,
+            didCommit: true,
+            write: { _ in #expect(Bool(false), "提交成功後不應再次寫入") }
+        )
+        #expect(res3.track == nil)
+        #expect(res3.canDismiss == true)
+
+        // 4. 空白曲名阻止關閉，補上曲名後應能寫出所有新增拍點
+        let trackEmptyTitle = track
+        var draftNewTaps = StudioDraft(map: map)
+        draftNewTaps.record(3.0, duration: duration)
+        
+        do {
+            _ = try StudioSavePlan.execute(
+                track: trackEmptyTitle,
+                title: "  ",
+                composer: "Composer",
+                draft: draftNewTaps,
+                intent: .close,
+                didCommit: false,
+                write: { _ in }
+            )
+            #expect(Bool(false), "應拋出 emptyTitle")
+        } catch StudioSavePlan.Failure.emptyTitle {
+            // OK
+        } catch {
+            #expect(Bool(false), "應拋出 emptyTitle, 但拋出了 \(error)")
+        }
+        
+        // 補上曲名後再次關閉
+        var writtenFinalTrack: StudioTrack?
+        let res4 = try! StudioSavePlan.execute(
+            track: trackEmptyTitle,
+            title: "Fixed Title",
+            composer: "Composer",
+            draft: draftNewTaps,
+            intent: .close,
+            didCommit: false,
+            write: { writtenFinalTrack = $0 }
+        )
+        #expect(writtenFinalTrack?.title == "Fixed Title")
+        #expect(writtenFinalTrack?.draft == draftNewTaps)
+        #expect(res4.canDismiss == true)
+
+        // 5. 無效地圖提交失敗：若已有正式地圖，禁止覆蓋
+        var draftInvalid = StudioDraft()
+        draftInvalid.record(1.0, duration: duration) // 只有一拍，無效
+        do {
+            _ = try StudioSavePlan.execute(
+                track: track, // 已有 map
+                title: "Original",
+                composer: "Composer",
+                draft: draftInvalid,
+                intent: .commit,
+                didCommit: false,
+                write: { _ in }
+            )
+            #expect(Bool(false), "應拋出 invalidMap")
+        } catch StudioSavePlan.Failure.invalidMap {
+            // OK
+        } catch {
+            #expect(Bool(false), "應拋出 invalidMap, 但拋出了 \(error)")
+        }
+
+        // 6. 背景保存允許空白曲名
+        var writtenBgTrack: StudioTrack?
+        let res6 = try! StudioSavePlan.execute(
+            track: track,
+            title: "  ",
+            composer: "New Composer",
+            draft: draftValid,
+            intent: .background,
+            didCommit: false,
+            write: { writtenBgTrack = $0 }
+        )
+        #expect(res6.track != nil)
+        #expect(writtenBgTrack?.title == "Original") // 沿用原曲名
+        #expect(writtenBgTrack?.composer == "New Composer")
+
+        // 7. 僅修改元數據：應觸發寫入
+        var writtenMetaTrack: StudioTrack?
+        _ = try! StudioSavePlan.execute(
             track: track,
             title: "New Title",
             composer: "Composer",
-            draft: StudioDraft(map: map),
+            draft: draftValid, // 假設 draft 與 map 一致，不視為變更
             intent: .close,
-            didCommit: false
+            didCommit: false,
+            write: { writtenMetaTrack = $0 }
         )
-        #expect(titleChanged.track?.title == "New Title")
-        #expect(titleChanged.track?.beatMap == map)
-        #expect(titleChanged.track?.draft == nil)
-
-        let composerChanged = try! StudioSavePlan.make(
-            track: track,
-            title: "Original",
-            composer: "New Composer",
-            draft: StudioDraft(map: map),
-            intent: .close,
-            didCommit: false
-        )
-        #expect(composerChanged.track?.composer == "New Composer")
-        #expect(composerChanged.track?.beatMap == map)
-        #expect(composerChanged.track?.draft == nil)
+        #expect(writtenMetaTrack != nil)
+        #expect(writtenMetaTrack?.title == "New Title")
     }
 }

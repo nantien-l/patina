@@ -189,7 +189,7 @@ struct StudioEditorView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background && !didCommitAndDismiss {
-                persist(.background)
+                _ = persist(.background)
             }
         }
         .onChange(of: draft) { _, _ in
@@ -510,34 +510,37 @@ struct StudioEditorView: View {
 
     private func persist(_ intent: StudioSavePlan.Intent) -> Bool {
         do {
-            let plan = try StudioSavePlan.make(
+            let result = try StudioSavePlan.execute(
                 track: track,
                 title: title,
                 composer: composer,
                 draft: draft,
                 intent: intent,
-                didCommit: didCommitAndDismiss
+                didCommit: didCommitAndDismiss,
+                write: { updatedTrack in
+                    try app.saveStudioTrack(updatedTrack)
+                }
             )
             
-            if let updatedTrack = plan.track {
-                try app.saveStudioTrack(updatedTrack)
+            if let updatedTrack = result.track {
                 track = updatedTrack
                 studioError = nil
             }
             
-            if plan.isCommit {
+            if result.isCommit {
                 didCommitAndDismiss = true
             }
             
-            return plan.canDismiss
-        } catch let error as StudioSavePlan.Failure {
-            switch error {
-            case .emptyTitle: studioError = "Title cannot be empty."
-            case .invalidMap: studioError = "An invalid beat map cannot replace the saved version."
-            }
-            return false
+            return result.canDismiss
         } catch {
-            studioError = "Could not save this track. Please try again."
+            if let failure = error as? StudioSavePlan.Failure {
+                switch failure {
+                case .emptyTitle: studioError = "Title cannot be empty."
+                case .invalidMap: studioError = "An invalid beat map cannot replace the saved version."
+                }
+            } else {
+                studioError = "Could not save this track. Please try again."
+            }
             return false
         }
     }

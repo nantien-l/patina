@@ -183,7 +183,38 @@ nonisolated struct StudioSavePlan: Equatable, Sendable {
     let canDismiss: Bool
     let isCommit: Bool
 
+    /// 儲存結果。
+    struct Result: Equatable, Sendable {
+        let track: StudioTrack?
+        let isCommit: Bool
+        let canDismiss: Bool
+    }
+
+    /// 執行儲存計畫並寫入檔案。
+    static func execute(
+        track: StudioTrack,
+        title: String,
+        composer: String,
+        draft: StudioDraft,
+        intent: Intent,
+        didCommit: Bool,
+        write: (StudioTrack) throws -> Void
+    ) throws -> Result {
+        let plan = try make(track: track, title: title, composer: composer, draft: draft, intent: intent, didCommit: didCommit)
+        
+        if let updatedTrack = plan.track {
+            try write(updatedTrack)
+        }
+        
+        return Result(
+            track: plan.track,
+            isCommit: plan.isCommit,
+            canDismiss: plan.canDismiss
+        )
+    }
+
     /// 計算儲存計畫。
+
     static func make(
         track: StudioTrack,
         title: String,
