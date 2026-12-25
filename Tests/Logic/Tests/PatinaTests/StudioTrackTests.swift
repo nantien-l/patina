@@ -524,13 +524,13 @@ import Foundation
             #expect(Bool(false), "應拋出 invalidMap, 但拋出了 \(error)")
         }
 
-        // 6. 背景保存允許空白曲名
+        // 6. 背景保存允許空白曲名，且應保存拍點草稿
         var writtenBgTrack: StudioTrack?
         let res6 = try! StudioSavePlan.execute(
             track: track,
             title: "  ",
             composer: "New Composer",
-            draft: draftValid,
+            draft: draftNewTaps,
             intent: .background,
             didCommit: false,
             write: { writtenBgTrack = $0 }
@@ -538,8 +538,10 @@ import Foundation
         #expect(res6.track != nil)
         #expect(writtenBgTrack?.title == "Original") // 沿用原曲名
         #expect(writtenBgTrack?.composer == "New Composer")
+        #expect(writtenBgTrack?.draft == draftNewTaps)
+        #expect(writtenBgTrack?.beatMap == map) // 原 beatMap 不變
 
-        // 7. 僅修改元數據：應觸發寫入
+        // 7. 僅修改元數據 (曲名)：應觸發寫入並保留地圖
         var writtenMetaTrack: StudioTrack?
         _ = try! StudioSavePlan.execute(
             track: track,
@@ -552,5 +554,26 @@ import Foundation
         )
         #expect(writtenMetaTrack != nil)
         #expect(writtenMetaTrack?.title == "New Title")
+        #expect(writtenMetaTrack?.beatMap == map)
+        #expect(writtenMetaTrack?.composer == "Composer")
+        #expect(writtenMetaTrack?.draft == nil)
+
+        // 8. 僅修改元數據 (作曲家)：應觸發寫入並保留地圖
+        var writtenComposerTrack: StudioTrack?
+        let res8 = try! StudioSavePlan.execute(
+            track: track,
+            title: "Original",
+            composer: "New Composer",
+            draft: draftValid,
+            intent: .close,
+            didCommit: false,
+            write: { writtenComposerTrack = $0 }
+        )
+        #expect(writtenComposerTrack != nil)
+        #expect(writtenComposerTrack?.composer == "New Composer")
+        #expect(writtenComposerTrack?.title == "Original")
+        #expect(writtenComposerTrack?.beatMap == map)
+        #expect(writtenComposerTrack?.draft == nil)
+        #expect(res8.canDismiss == true)
     }
 }
