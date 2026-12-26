@@ -107,18 +107,25 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
     }
 
     private func cleanedEntries(duration: Double) -> [(originalIndex: Int, time: Double)] {
-        let shift = shiftMs / 1000.0
+        // 先按原始時間去重，避免平移到邊界時把不同拍點合併。
         var result: [(originalIndex: Int, time: Double)] = []
-        for (index, t) in taps.enumerated() {
-            let shifted = ((t + shift) * 1000.0).rounded() / 1000.0
-            if shifted < 0 || shifted >= duration { continue }
-            if let last = result.last, shifted == last.time { continue }
-            result.append((originalIndex: index, time: shifted))
+        for (index, t) in taps.enumerated() where t >= 0 && t < duration {
+            let ms = (t * 1000).rounded()
+            if result.last?.time == ms { continue }
+            result.append((index, ms))
+        }
+
+        // 每拍在音檔兩端各預留足夠的毫秒位置，確保時間嚴格遞增。
+        let end = (duration * 1000).rounded(.up)
+        for i in result.indices {
+            let latest = end - Double(result.count - i)
+            let shifted = result[i].time + shiftMs.rounded()
+            result[i].time = min(latest, max(Double(i), shifted)) / 1000
         }
         return result
     }
 
-    /// 應用平移並清理拍點（四捨五入至毫秒，移除越界與重複點）。
+    /// 套用平移並保留毫秒精度。
     func cleanedBeats(duration: Double) -> [Double] {
         cleanedEntries(duration: duration).map { $0.time }
     }
@@ -266,7 +273,7 @@ nonisolated struct StudioSavePlan: Equatable, Sendable {
 
         // 5. 保存草稿（close 或 background）
         if hasDraftChanged {
-            candidate.draft = draft
+            candidate.draft = track.beatMap != nil && draft == StudioDraft(map: track.beatMap) ? nil : draft
         }
 
         // 6. 判斷是否需要寫入

@@ -16,6 +16,7 @@ struct StudioEditorView: View {
     @State private var countdownEnd = 0.0
     @State private var playbackRate: Float = 0.75
     @GestureState private var padPressed = false
+    @State private var showRestoreConfirmation = false
     @State private var showClearConfirmation = false
     @State private var lastTapFlash = 0.0
     @State private var studioError: String?
@@ -79,6 +80,22 @@ struct StudioEditorView: View {
                             .foregroundStyle(Palette.horsehair)
                     }
                     .padding(.top, 20)
+
+                    if !isTapping, let map = track.beatMap, draft != StudioDraft(map: map) {
+                        Button("Restore saved beats") {
+                            showRestoreConfirmation = true
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Palette.horsehair)
+                        .alert("Restore saved beats?", isPresented: $showRestoreConfirmation) {
+                            Button("Restore", role: .destructive) {
+                                draft = StudioDraft(map: map)
+                            }
+                            Button("Keep editing", role: .cancel) { }
+                        } message: {
+                            Text("This will discard your current beat draft.")
+                        }
+                    }
 
                     // --- 設定區 ---
                     VStack(spacing: 16) {

@@ -4,6 +4,45 @@ import Foundation
 
 @Suite("StudioTrack Tests") struct StudioTrackTests {
     
+    @Test(arguments: [StudioSavePlan.Intent.close, .background])
+    func restoreAfterInterruptedRecording(intent: StudioSavePlan.Intent) throws {
+        let map = BeatMap(beats: [0.125, 0.625, 1.125], beatsPerBar: 3, firstDownbeat: 1)
+        let track = StudioTrack(id: StudioTrack.makeID(), title: "Waltz", composer: "",
+                                audioFile: "test.wav", duration: 3, createdAt: Date(), beatMap: map)
+        var partial = StudioDraft(map: map)
+        partial.clear()
+        partial.record(0.3, duration: track.duration)
+        func save(_ source: StudioTrack, _ draft: StudioDraft) throws -> StudioTrack {
+            var stored = source
+            _ = try StudioSavePlan.execute(track: source, title: source.title, composer: "",
+                draft: draft, intent: intent, didCommit: false) { stored = $0 }
+            return try JSONDecoder().decode(StudioTrack.self, from: JSONEncoder().encode(stored))
+        }
+        let reopened = try save(track, partial)
+        #expect(reopened.draft == partial)
+        #expect(reopened.beatMap == map)
+        let restored = try save(reopened, StudioDraft(map: reopened.beatMap))
+        #expect(restored.draft == nil)
+        #expect(restored.beatMap == map)
+        let editor = restored.draft ?? StudioDraft(map: restored.beatMap)
+        #expect(editor.makeMap(duration: restored.duration) == map)
+    }
+
+    @Test func earlyBeatOffsetRoundTrip() throws {
+        var draft = StudioDraft()
+        for time in [-0.3, 0.1, 0.2, 0.85, 0.99] { draft.record(time, duration: 1) }
+        let original = draft.taps
+        for shift in [-5.0, -300, 300, 0] {
+            draft.shiftMs = shift
+            let beats = try #require(draft.makeMap(duration: 1)).beats
+            #expect(beats.count == original.count)
+            #expect(beats.allSatisfy { $0 >= 0 && $0 < 1 })
+            #expect(zip(beats, beats.dropFirst()).allSatisfy { $0 < $1 })
+            if shift < 0 { #expect(beats.first == 0) }
+            if shift == 0 { #expect(beats == original) }
+        }
+    }
+
     @Test func testID() {
         let id = StudioTrack.makeID()
         #expect(id.hasPrefix("studio-"))
@@ -141,8 +180,8 @@ import Foundation
         draft.taps = [0.0, 9.995]
         draft.shiftMs = 10.0
         // 0.0 + 0.01 = 0.01 (OK)
-        // 9.995 + 0.01 = 10.005 (Out)
-        #expect(draft.cleanedBeats(duration: duration) == [0.01])
+        // 9.995 + 0.01 = 10.005 (clamped)
+        #expect(draft.cleanedBeats(duration: duration) == [0.01, 9.999])
         
         // Test duplicates after rounding
         draft.taps = [1.0001, 1.0002]
@@ -219,9 +258,9 @@ import Foundation
         draft.shiftMs = 10.0
         #expect(draft.makeMap(duration: duration) != nil)
         
-        // Invalid shift (pushes beats out of bounds)
+        // Shift beyond the end preserves both beats
         draft.shiftMs = 1000.0 // +1s
-        #expect(draft.makeMap(duration: duration) == nil)
+        #expect(draft.makeMap(duration: duration)?.beats == [0.998, 0.999])
         
         // Reset shift recovers map
         draft.shiftMs = 0
@@ -331,30 +370,21 @@ import Foundation
         draft.beatsPerBar = 4
         draft.shiftMs = -200 // -0.2s
         
-        // Scenario 1: firstDownbeat = 2
-        // Cleaned: [0.4(1), 0.9(2), 1.4(3), 1.9(4), 2.4(5)]
-        // Original index 2 is at cleaned index 1.
         draft.firstDownbeat = 2
         let map1 = draft.makeMap(duration: duration)
-        #expect(map1 != nil)
-        #expect(map1?.firstDownbeat == 1)
-        #expect(map1?.beats[1] == 0.9)
-        #expect(map1?.isDownbeat(1) == true)
-        
-        // Scenario 2: firstDownbeat = 0
-        // Original index 0 is removed. Next downbeat is original index 4.
-        // Original index 4 is at cleaned index 3.
+        #expect(map1?.beats == [0, 0.4, 0.9, 1.4, 1.9, 2.4])
+        #expect(map1?.firstDownbeat == 2)
+        #expect(map1?.isDownbeat(2) == true)
+
         draft.firstDownbeat = 0
         let map2 = draft.makeMap(duration: duration)
-        #expect(map2?.firstDownbeat == 3)
-        #expect(map2?.beats[3] == 1.9)
-        #expect(map2?.isDownbeat(3) == true)
-        
-        // Scenario 3: First downbeat removed, no other downbeats available
-        draft.taps = [0.1, 0.6, 1.1] // Cleaned: [0.4(1), 0.9(2)]
-        draft.firstDownbeat = 0
-        #expect(draft.makeMap(duration: duration) == nil)
-        
+        #expect(map2?.firstDownbeat == 0)
+        #expect(map2?.isDownbeat(0) == true)
+        #expect(map2?.isDownbeat(4) == true)
+
+        draft.taps = [0.1, 0.6, 1.1]
+        #expect(draft.makeMap(duration: duration)?.firstDownbeat == 0)
+
         // Scenario 4: Positive shift
         draft.taps = [0.1, 0.6, 1.1, 1.6, 2.1, 2.6]
         draft.shiftMs = 200 // +0.2s
