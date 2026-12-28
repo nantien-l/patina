@@ -101,7 +101,84 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         taps.append(normalizedTime)
     }
 
+    enum BeatMove {
+        case earlier, later
+    }
+
+    mutating func moveBeat(at index: Int, direction: BeatMove, duration: Double) -> Bool {
+        guard index >= 0, index < taps.count else { return false }
+        
+        let delta = (direction == .earlier) ? -0.010 : 0.010
+        let newTime = taps[index] + delta
+        
+        guard newTime.isFinite, newTime >= 0, newTime < duration else { return false }
+        
+        if index > 0 {
+            if (newTime - taps[index - 1]) < 0.080 - 1e-9 { return false }
+        }
+        if index < taps.count - 1 {
+            if (taps[index + 1] - newTime) < 0.080 - 1e-9 { return false }
+        }
+        
+        taps[index] = newTime
+        return true
+    }
+
+    mutating func deleteBeat(at index: Int) -> Bool {
+        guard index >= 0, index < taps.count else { return false }
+        
+        taps.remove(at: index)
+        
+        if index < firstDownbeat {
+            firstDownbeat -= 1
+        } else if index == firstDownbeat {
+            firstDownbeat = min(firstDownbeat, max(0, taps.count - 1))
+        }
+        
+        if taps.isEmpty {
+            firstDownbeat = 0
+        }
+        
+        return true
+    }
+
+    mutating func insertBeat(after index: Int) -> Bool {
+        guard index >= 0, index < taps.count - 1 else { return false }
+        
+        let current = taps[index]
+        let next = taps[index + 1]
+        let interval = next - current
+        
+        guard interval >= 0.160 - 1e-9 else { return false }
+        
+        let mid = (current + next) / 2.0
+        taps.insert(mid, at: index + 1)
+        
+        if index + 1 <= firstDownbeat {
+            firstDownbeat += 1
+        }
+        
+        return true
+    }
+
+    mutating func truncateForRecording(from index: Int) -> Bool {
+        guard index >= 0, index <= taps.count else { return false }
+        taps = Array(taps.prefix(index))
+        return true
+    }
+
+    func canMoveBeat(at index: Int, direction: BeatMove, duration: Double) -> Bool {
+        var copy = self
+        return copy.moveBeat(at: index, direction: direction, duration: duration)
+    }
+
+    func canInsertBeat(after index: Int) -> Bool {
+        var copy = self
+        return copy.insertBeat(after: index)
+    }
+
     mutating func undo() {
+
         if !taps.isEmpty { taps.removeLast() }
         firstDownbeat = min(firstDownbeat, max(0, taps.count - 1))
     }

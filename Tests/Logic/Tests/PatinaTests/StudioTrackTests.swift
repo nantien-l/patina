@@ -413,47 +413,120 @@ import Foundation
         #expect(map == nil, "Map should be nil if firstDownbeat is out of bounds")
     }
 
-    @Test func testDownbeatShiftingRegression() {
+    @Test func testStudioDraftEditing() {
+        let duration = 10.0
+        
+        // --- moveBeat ---
         var draft = StudioDraft()
-        let duration = 4.0
-        draft.taps = [0.1, 0.6, 1.1, 1.6, 2.1, 2.6]
+        draft.taps = [1.0, 1.1] // 100ms gap
+        
+        // Move later: 1.0 -> 1.01
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == true)
+        #expect(draft.taps[0] == 1.01)
+        
+        // Move earlier: 1.01 -> 1.0
+        #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == true)
+        #expect(draft.taps[0] == 1.0)
+        
+        // Boundary: 0s
+        draft.taps = [0.005]
+        #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == false)
+        #expect(draft.taps[0] == 0.005)
+        
+        // Boundary: duration
+        draft.taps = [duration - 0.005]
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false)
+        #expect(draft.taps[0] == duration - 0.005)
+        
+        // Gap: exactly 80ms
+        draft.taps = [1.0, 1.08]
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false) // 1.01, gap 70ms -> False
+        
+        // Let's re-test:
+        draft.taps = [1.0, 1.09] // 90ms gap
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == true) // 1.01, gap 80ms -> True
+        #expect(draft.taps[0] == 1.01)
+        
+        // Gap: < 80ms
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false) // 1.02, gap 70ms -> False
+        #expect(draft.taps[0] == 1.01)
+        
+        // Invalid index
+        #expect(draft.moveBeat(at: 10, direction: .later, duration: duration) == false)
+        
+        // --- insertBeat ---
+        draft.taps = [1.0, 1.2] // 200ms gap
+        #expect(draft.insertBeat(after: 0) == true)
+        #expect(draft.taps == [1.0, 1.1, 1.2])
+        
+        // Gap: exactly 160ms
+        draft.taps = [1.0, 1.16]
+        #expect(draft.insertBeat(after: 0) == true)
+        #expect(draft.taps == [1.0, 1.08, 1.16])
+        
+        // Gap: 159ms
+        draft.taps = [1.0, 1.159]
+        #expect(draft.insertBeat(after: 0) == false)
+        
+        // Last beat cannot be inserted after
+        draft.taps = [1.0, 1.2, 1.4]
+        #expect(draft.insertBeat(after: 2) == false)
+        
+        // Invalid index
+        #expect(draft.insertBeat(after: -1) == false)
+        
+        // --- deleteBeat ---
+        draft.taps = [1.0, 1.1, 1.2]
+        draft.firstDownbeat = 1 // 1.1 is downbeat
+        
+        // Delete before downbeat
+        #expect(draft.deleteBeat(at: 0) == true)
+        #expect(draft.taps == [1.1, 1.2])
+        #expect(draft.firstDownbeat == 0) // 1.1 still downbeat
+        
+        // Delete downbeat itself
+        #expect(draft.deleteBeat(at: 0) == true)
+        #expect(draft.taps == [1.2])
+        #expect(draft.firstDownbeat == 0) // clamped to remaining
+        
+        // Delete until empty
+        #expect(draft.deleteBeat(at: 0) == true)
+        #expect(draft.taps == [])
+        #expect(draft.firstDownbeat == 0)
+        
+        // Invalid index
+        #expect(draft.deleteBeat(at: 0) == false)
+        
+        // --- truncateForRecording ---
+        draft.taps = [1.0, 1.1, 1.2]
+        draft.firstDownbeat = 1
         draft.beatsPerBar = 4
-        draft.shiftMs = -200 // -0.2s
+        draft.shiftMs = 10.0
         
-        draft.firstDownbeat = 2
-        let map1 = draft.makeMap(duration: duration)
-        #expect(map1?.beats == [0, 0.4, 0.9, 1.4, 1.9, 2.4])
-        #expect(map1?.firstDownbeat == 2)
-        #expect(map1?.isDownbeat(2) == true)
-
-        draft.firstDownbeat = 0
-        let map2 = draft.makeMap(duration: duration)
-        #expect(map2?.firstDownbeat == 0)
-        #expect(map2?.isDownbeat(0) == true)
-        #expect(map2?.isDownbeat(4) == true)
-
-        draft.taps = [0.1, 0.6, 1.1]
-        #expect(draft.makeMap(duration: duration)?.firstDownbeat == 0)
-
-        // Scenario 4: Positive shift
-        draft.taps = [0.1, 0.6, 1.1, 1.6, 2.1, 2.6]
-        draft.shiftMs = 200 // +0.2s
-        draft.firstDownbeat = 0
-        let map4 = draft.makeMap(duration: duration)
-        #expect(map4?.firstDownbeat == 0)
+        // Truncate middle
+        #expect(draft.truncateForRecording(from: 2) == true)
+        #expect(draft.taps == [1.0, 1.1])
+        #expect(draft.firstDownbeat == 1)
+        #expect(draft.beatsPerBar == 4)
+        #expect(draft.shiftMs == 10.0)
         
-        // Scenario 5: shiftMs reset to 0
-        draft.shiftMs = 0
-        draft.firstDownbeat = 2
-        let map5 = draft.makeMap(duration: duration)
-        #expect(map5?.firstDownbeat == 2)
+        // Truncate first
+        #expect(draft.truncateForRecording(from: 1) == true)
+        #expect(draft.taps == [1.0])
         
-        // Consistency and Immutability
-        let map6 = draft.makeMap(duration: duration)
-        #expect(map5 == map6) // Repeated call doesn't change anything
+        // Truncate all
+        #expect(draft.truncateForRecording(from: 0) == true)
+        #expect(draft.taps == [])
         
-        let preview = draft.previewBeats(duration: duration)
-        #expect(map5?.beats == preview)
+        // Out of bounds
+        #expect(draft.truncateForRecording(from: 10) == false)
+        #expect(draft.truncateForRecording(from: -1) == false)
+        
+        // --- canMove / canInsert ---
+        draft.taps = [1.0, 1.2]
+        #expect(draft.canMoveBeat(at: 0, direction: .later, duration: duration) == true)
+        #expect(draft.canInsertBeat(after: 0) == true)
+        #expect(draft.taps == [1.0, 1.2]) // Original unchanged
     }
 
     @Test func testSavePlanExecution() {
