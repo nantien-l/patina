@@ -231,16 +231,26 @@ struct StudioView: View {
             HStack(spacing: 10) {
                 Text(ClipInfo.clock(track.duration))
                     .monospacedDigit()
-                Text(track.isReady ? "Ready" : "Needs beats")
-                    .foregroundStyle(Palette.gold)
-                if track.isReady, let map = track.beatMap {
-                    Text("\(map.beats.count) beats")
+                
+                if track.isReady {
+                    Text("Ready")
+                        .foregroundStyle(Palette.gold)
+                    if let map = track.beatMap {
+                        Text("\(map.beats.count) beats")
+                    }
+                    if track.hasSavedDraft {
+                        Text("Draft saved")
+                            .foregroundStyle(Palette.gold)
+                    }
+                } else {
+                    Text(track.hasSavedDraft ? "Draft saved" : "Needs beats")
+                        .foregroundStyle(Palette.gold)
                 }
             }
             .font(.caption)
             .foregroundStyle(Palette.oldIvory)
             HStack(spacing: 12) {
-                Button(track.isReady ? "Edit beats" : "Tap beats") {
+                Button(track.isReady ? "Edit beats" : (track.hasSavedDraft ? "Continue editing" : "Tap beats")) {
                     selectedTrack = track
                 }
                 .buttonStyle(.bordered)

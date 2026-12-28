@@ -294,6 +294,7 @@ import Foundation
         )
         
         #expect(track.isReady == false)
+        #expect(track.hasSavedDraft == false)
         #expect(track.playbackPiece.isPlaceholder == true)
         
         // Valid map
@@ -308,6 +309,7 @@ import Foundation
             beatMap: map
         )
         #expect(readyTrack.isReady == true)
+        #expect(readyTrack.hasSavedDraft == false)
         #expect(readyTrack.readyPiece != nil)
         #expect(readyTrack.readyPiece?.isPlaceholder == false)
         #expect(readyTrack.readyPiece?.id == "studio-123")
@@ -324,6 +326,54 @@ import Foundation
             beatMap: badMap
         )
         #expect(badTrack.isReady == false)
+        #expect(badTrack.hasSavedDraft == false)
+    }
+
+    @Test func testStudioTrackDraftStatus() {
+        let duration = 10.0
+        let trackBase = StudioTrack(
+            id: "studio-123",
+            title: "Test",
+            composer: "Test",
+            audioFile: "test.m4a",
+            duration: duration,
+            createdAt: Date(),
+            beatMap: nil
+        )
+
+        // 1. 沒有 draft
+        let trackNoDraft = trackBase
+        #expect(trackNoDraft.hasSavedDraft == false)
+
+        // 2. 有 draft 但 taps 是空的
+        var emptyDraft = StudioDraft()
+        emptyDraft.taps = []
+        let trackEmptyDraft = StudioTrack(
+            id: trackBase.id,
+            title: trackBase.title,
+            composer: trackBase.composer,
+            audioFile: trackBase.audioFile,
+            duration: trackBase.duration,
+            createdAt: trackBase.createdAt,
+            beatMap: trackBase.beatMap,
+            draft: emptyDraft
+        )
+        #expect(trackEmptyDraft.hasSavedDraft == false)
+
+        // 3. draft 有拍點
+        var validDraft = StudioDraft()
+        validDraft.record(1.0, duration: duration)
+        let trackWithDraft = StudioTrack(
+            id: trackBase.id,
+            title: trackBase.title,
+            composer: trackBase.composer,
+            audioFile: trackBase.audioFile,
+            duration: trackBase.duration,
+            createdAt: trackBase.createdAt,
+            beatMap: trackBase.beatMap,
+            draft: validDraft
+        )
+        #expect(trackWithDraft.hasSavedDraft == true)
     }
     
     @Test func testPreviewAndMapConsistency() {

@@ -18,6 +18,7 @@ struct StudioEditorView: View {
     @GestureState private var padPressed = false
     @State private var showRestoreConfirmation = false
     @State private var showClearConfirmation = false
+    @State private var showClearAllConfirmation = false
     @State private var lastTapFlash = 0.0
     @State private var studioError: String?
     @State private var originalPlaybackRate: Float = 1.0
@@ -161,10 +162,18 @@ struct StudioEditorView: View {
                             .disabled(draft.taps.isEmpty)
 
                             Button("Clear") {
-                                draft.clear()
+                                showClearAllConfirmation = true
                             }
                             .buttonStyle(.bordered)
                             .disabled(draft.taps.isEmpty)
+                            .alert("Clear all beats?", isPresented: $showClearAllConfirmation) {
+                                Button("Clear", role: .destructive) {
+                                    draft.clear()
+                                }
+                                Button("Cancel", role: .cancel) { }
+                            } message: {
+                                Text("This will remove every beat you tapped.")
+                            }
                         }
                     }
                     .buttonStyle(.bordered)

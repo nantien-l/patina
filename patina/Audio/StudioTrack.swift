@@ -35,6 +35,12 @@ nonisolated struct StudioTrack: Codable, Identifiable, Equatable, Sendable {
         return true
     }
 
+    /// 檢查是否有已儲存的拍點草稿。
+    var hasSavedDraft: Bool {
+        guard let draft = draft else { return false }
+        return !draft.taps.isEmpty
+    }
+
     /// 用於試聽校正的曲目。若尚未準備好，則提供 120 BPM 的假地圖。
     var playbackPiece: Piece {
         if isReady {
