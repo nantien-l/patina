@@ -28,6 +28,10 @@ struct StudioEditorView: View {
     @State private var showSaveErrorAlert = false
 
     @FocusState private var padFocused: Bool
+    @State private var selectedBeatIndex: Int?
+    #if DEBUG
+    @State private var didPositionBeatEditor = false
+    #endif
 
     private var hasUnsavedChanges: Bool {
         StudioSavePlan.hasChanges(track: track, title: title, composer: composer, draft: draft)
@@ -47,7 +51,8 @@ struct StudioEditorView: View {
         ZStack {
             EbonyBackground()
 
-            ScrollView {
+            ScrollViewReader { proxy in
+                ScrollView {
                 VStack(spacing: 24) {
                     // --- 頂部資訊 ---
                     VStack(spacing: 8) {
@@ -90,6 +95,7 @@ struct StudioEditorView: View {
                         .tint(Palette.horsehair)
                         .alert("Restore saved beats?", isPresented: $showRestoreConfirmation) {
                             Button("Restore", role: .destructive) {
+                                selectedBeatIndex = nil
                                 draft = StudioDraft(map: map)
                             }
                             Button("Keep editing", role: .cancel) { }
@@ -168,6 +174,7 @@ struct StudioEditorView: View {
                             .disabled(draft.taps.isEmpty)
                             .alert("Clear all beats?", isPresented: $showClearAllConfirmation) {
                                 Button("Clear", role: .destructive) {
+                                    selectedBeatIndex = nil
                                     draft.clear()
                                 }
                                 Button("Cancel", role: .cancel) { }
@@ -208,8 +215,23 @@ struct StudioEditorView: View {
                     }
                 }
                 .padding()
-            }
-        }
+                } // 垂直捲動區
+                #if DEBUG
+                .task {
+                    guard DebugScreen.current == .studioEditor,
+                          track.id == DebugScreen.studioSampleID,
+                          !didPositionBeatEditor,
+                          draft.taps.indices.contains(3) else { return }
+                    didPositionBeatEditor = true
+                    padFocused = false
+                    selectedBeatIndex = 3
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard !Task.isCancelled else { return }
+                    proxy.scrollTo("studioBeatEditor", anchor: .center)
+                }
+                #endif
+            } // ScrollViewReader
+        } // ZStack
         .interactiveDismissDisabled(hasUnsavedChanges)
         .onAppear {
             originalPlaybackRate = audio.playbackRate
@@ -218,7 +240,11 @@ struct StudioEditorView: View {
             if audio.lastError != nil {
                 studioError = "Could not load this audio file."
             }
+            #if DEBUG
+            padFocused = !(DebugScreen.current == .studioEditor && track.id == DebugScreen.studioSampleID)
+            #else
             padFocused = true
+            #endif
         }
         .onDisappear {
             if !didCommitAndDismiss {
@@ -236,6 +262,9 @@ struct StudioEditorView: View {
         }
         .onChange(of: draft) { _, _ in
             if isPreviewing { stopPreview() }
+            if let index = selectedBeatIndex, !draft.taps.indices.contains(index) {
+                selectedBeatIndex = draft.taps.indices.last
+            }
         }
         .onChange(of: audio.isPlaying) { _, playing in
             if !playing {
@@ -255,7 +284,6 @@ struct StudioEditorView: View {
     @ViewBuilder
     private var reviewSection: some View {
         let map = currentMap
-        let beats = draft.previewBeats(duration: track.duration)
         let cleaned = draft.cleanedBeats(duration: track.duration)
         
         if draft.taps.count < 2 {
@@ -264,6 +292,7 @@ struct StudioEditorView: View {
                     .font(.callout)
                     .foregroundStyle(Palette.horsehair)
                     .padding()
+                beatEditorSection
             }
         } else {
             VStack(spacing: 16) {
@@ -292,31 +321,7 @@ struct StudioEditorView: View {
                         }
                     }
                     
-                    // 拍點預覽圖
-                    if let map = map {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                let startIdx = map.beats.count - beats.count
-                                ForEach(0..<beats.count, id: \.self) { i in
-                                    beatCircle(index: i, startIdx: startIdx, map: map)
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Last \(beats.count) beats. The first beat of each bar is marked in gold.")
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(0..<beats.count, id: \.self) { _ in
-                                    Circle()
-                                        .fill(Palette.oldIvory.opacity(0.4))
-                                        .frame(width: 6, height: 6)
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .opacity(0.5)
-                    }
+                    beatEditorSection
                     
                     VStack(spacing: 16) {
                         // 首拍索引
@@ -351,6 +356,134 @@ struct StudioEditorView: View {
         }
     }
 
+    @ViewBuilder
+    private var beatEditorSection: some View {
+        VStack(spacing: 12) {
+            if !draft.taps.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 6) {
+                            ForEach(draft.taps.indices, id: \.self) { index in
+                                Button {
+                                    selectedBeatIndex = index
+                                } label: {
+                                    beatCircle(index: index)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .id(index)
+                            }
+                        }
+                    }
+                    .frame(height: 44)
+                    .onChange(of: selectedBeatIndex) { _, newIndex in
+                        if let index = newIndex, draft.taps.indices.contains(index) {
+                            withAnimation {
+                                proxy.scrollTo(index, anchor: .center)
+                            }
+                        }
+                    }
+                }
+            }
+            
+            if let index = selectedBeatIndex, draft.taps.indices.contains(index) {
+                VStack(spacing: 12) {
+                    Text(beatInfo(for: index))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(Palette.oldIvory)
+                    
+                    Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                        GridRow {
+                            Button {
+                                _ = draft.moveBeat(at: index, direction: .earlier, duration: track.duration)
+                            } label: {
+                                Text("Earlier")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!draft.canMoveBeat(at: index, direction: .earlier, duration: track.duration))
+                            
+                            Button {
+                                _ = draft.moveBeat(at: index, direction: .later, duration: track.duration)
+                            } label: {
+                                Text("Later")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!draft.canMoveBeat(at: index, direction: .later, duration: track.duration))
+                        }
+                        
+                        GridRow {
+                            Button {
+                                if draft.insertBeat(after: index) {
+                                    selectedBeatIndex = index + 1
+                                }
+                            } label: {
+                                Text("Add after")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!draft.canInsertBeat(after: index))
+                            
+                            Button(role: .destructive) {
+                                if draft.deleteBeat(at: index) {
+                                    selectedBeatIndex = draft.taps.isEmpty ? nil : min(index, draft.taps.count - 1)
+                                }
+                            } label: {
+                                Text("Delete")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .frame(maxWidth: 300)
+                }
+            } else {
+                Text("Select a beat to edit it.")
+                    .font(.callout)
+                    .foregroundStyle(Palette.horsehair)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 8)
+            }
+        }
+        .id("studioBeatEditor")
+    }
+
+    private func beatPosition(for index: Int) -> (bar: Int, beat: Int) {
+        let bpb = max(1, draft.beatsPerBar)
+        let offset = index - draft.firstDownbeat
+        let bar = Int((Double(offset) / Double(bpb)).rounded(.down))
+        return (bar + 1, offset - bar * bpb + 1)
+    }
+
+    private func beatCircle(index: Int) -> some View {
+        let isDownbeat = beatPosition(for: index).beat == 1
+        let isSelected = selectedBeatIndex == index
+        
+        return ZStack {
+            if isSelected {
+                Circle()
+                    .stroke(Palette.gold, lineWidth: 2)
+                    .frame(width: 28, height: 28)
+            }
+            
+            Circle()
+                .fill(isDownbeat ? Palette.gold : Palette.oldIvory)
+                .frame(width: isDownbeat ? 8 : 6, height: isDownbeat ? 8 : 6)
+        }
+    }
+
+    private func beatInfo(for index: Int) -> String {
+        guard draft.taps.indices.contains(index) else { return "Select a beat to edit it." }
+        let position = beatPosition(for: index)
+        let time = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), draft.taps[index])
+        let location = index < draft.firstDownbeat
+            ? "Pickup, Beat \(position.beat)"
+            : "Bar \(position.bar), Beat \(position.beat)"
+        return "\(location) · \(time) s"
+    }
+
     private func mapErrorHint(cleaned: [Double]) -> String {
         if cleaned.count < 2 {
             return "At least two valid beats are required."
@@ -361,15 +494,8 @@ struct StudioEditorView: View {
         return "The beat map is invalid."
     }
 
-    private func beatCircle(index: Int, startIdx: Int, map: BeatMap) -> some View {
-        let bIdx = startIdx + index
-        let isDownbeat = map.isDownbeat(bIdx)
-        
-        return Circle()
-            .fill(isDownbeat ? Palette.gold : Palette.oldIvory.opacity(0.4))
-            .frame(width: isDownbeat ? 8 : 6, height: isDownbeat ? 8 : 6)
-    }
-
+    // Removed old beatCircle(index:startIdx:map:)
+    
     private var currentMap: BeatMap? {
         draft.makeMap(duration: track.duration)
     }
@@ -506,6 +632,7 @@ struct StudioEditorView: View {
     private func startTapping() {
         if isPreviewing { stopPreview() }
         
+        selectedBeatIndex = nil
         draft.clear()
         audio.clicksEnabled = false
         audio.playbackRate = playbackRate
