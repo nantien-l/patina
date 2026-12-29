@@ -271,7 +271,6 @@ struct StudioEditorView: View {
         }
         .onChange(of: audio.isPlaying) { _, playing in
             if !playing {
-                isTapping = false
                 isPreviewing = false
                 handleTappingFinished()
             }
@@ -782,11 +781,12 @@ struct StudioEditorView: View {
 
     private func finishTapping() {
         audio.stop()
-        isTapping = false
         handleTappingFinished()
     }
 
     private func handleTappingFinished() {
+        guard isTapping else { return }
+        isTapping = false
         activeRetake = nil
         _ = persist(.background)
     }
