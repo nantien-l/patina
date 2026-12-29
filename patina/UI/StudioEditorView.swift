@@ -554,8 +554,6 @@ struct StudioEditorView: View {
         return "The beat map is invalid."
     }
 
-    // Removed old beatCircle(index:startIdx:map:)
-    
     private var currentMap: BeatMap? {
         draft.makeMap(duration: track.duration)
     }

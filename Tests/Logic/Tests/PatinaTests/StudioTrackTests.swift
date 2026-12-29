@@ -4,6 +4,59 @@ import Foundation
 
 @Suite("StudioTrack Tests") struct StudioTrackTests {
     
+    @Test func testID() {
+        let id = StudioTrack.makeID()
+        #expect(id.hasPrefix("studio-"))
+        #expect(StudioTrack.isStudioID(id) == true)
+        #expect(StudioTrack.makeID() != id)
+        #expect(StudioTrack.isStudioID("not-a-studio-id") == false)
+        #expect(StudioTrack.isStudioID("studio-too-short") == false)
+    }
+
+    @Test func testDownbeatShiftingRegression() throws {
+        var draft = StudioDraft()
+        let duration = 4.0
+        draft.taps = [0.1, 0.6, 1.1, 1.6, 2.1, 2.6]
+        draft.beatsPerBar = 4
+        
+        // 平移 -200ms
+        draft.shiftMs = -200
+        let map = try #require(draft.makeMap(duration: duration))
+        #expect(map.beats == [0, 0.4, 0.9, 1.4, 1.9, 2.4])
+        
+        // 強拍在索引 2
+        draft.firstDownbeat = 2
+        let mapD2 = try #require(draft.makeMap(duration: duration))
+        #expect(mapD2.firstDownbeat == 2)
+        #expect(mapD2.beats[2] == 0.9)
+        
+        // 強拍在索引 0
+        draft.firstDownbeat = 0
+        let mapD0 = try #require(draft.makeMap(duration: duration))
+        #expect(mapD0.firstDownbeat == 0)
+        #expect(mapD0.beats[0] == 0)
+        
+        // 截斷至 3 拍
+        _ = draft.truncateForRecording(from: 3)
+        let mapTrunc = try #require(draft.makeMap(duration: duration))
+        #expect(mapTrunc.beats == [0, 0.4, 0.9])
+        #expect(mapTrunc.firstDownbeat == 0)
+        
+        // 平移 +200ms
+        draft.shiftMs = 200
+        let mapPlus = try #require(draft.makeMap(duration: duration))
+        #expect(mapPlus.beats == [0.3, 0.8, 1.3])
+        
+        // 平移 0ms
+        draft.shiftMs = 0
+        let mapZero = try #require(draft.makeMap(duration: duration))
+        #expect(mapZero.beats == [0.1, 0.6, 1.1])
+        
+        // 一致性驗證
+        #expect(draft.makeMap(duration: duration) == mapZero)
+        #expect(draft.previewBeats(duration: duration) == mapZero.beats)
+    }
+
     @Test(arguments: [StudioSavePlan.Intent.close, .background])
     func restoreAfterInterruptedRecording(intent: StudioSavePlan.Intent) throws {
         let map = BeatMap(beats: [0.125, 0.625, 1.125], beatsPerBar: 3, firstDownbeat: 1)
@@ -103,9 +156,9 @@ import Foundation
         draft.shiftMs = 10.0
         draft.firstDownbeat = 2
         
-        // Truncate to 2 beats
+        // 截斷至 2 拍
         _ = draft.truncateForRecording(from: 2)
-        // Now taps = [1.0, 2.0], firstDownbeat = 2 (out of range)
+        // 現在 taps = [1.0, 2.0], firstDownbeat = 2 (超出範圍)
         
         func saveAndReload(_ source: StudioTrack, _ d: StudioDraft) throws -> StudioTrack {
             var stored = source
@@ -116,12 +169,12 @@ import Foundation
         
         let reloaded = try saveAndReload(track, draft)
         
-        // Verify
+        // 驗證
         #expect(reloaded.draft?.taps == [1.0, 2.0])
         #expect(reloaded.draft?.beatsPerBar == 4)
-        #expect(reloaded.draft?.firstDownbeat == 2) // Preserved, not clamped
+        #expect(reloaded.draft?.firstDownbeat == 2) // 保留，未被強制限制
         #expect(reloaded.draft?.shiftMs == 10.0)
-        #expect(reloaded.beatMap == map) // Original map preserved
+        #expect(reloaded.beatMap == map) // 保留原始地圖
     }
 
     
@@ -129,33 +182,33 @@ import Foundation
         var draft = StudioDraft()
         draft.taps = [1.0, 2.0] // count = 2, indices 0, 1
         
-        // Case 1: Out of range, decrease should jump to last valid index
+        // 情況 1：超出範圍，減少時應跳至最後一個有效索引
         draft.firstDownbeat = 5
         draft.adjustFirstDownbeat(delta: -1)
         #expect(draft.firstDownbeat == 1)
         
-        // Case 2: Normal range, decrease
+        // 情況 2：正常範圍，減少
         draft.adjustFirstDownbeat(delta: -1)
         #expect(draft.firstDownbeat == 0)
         
-        // Case 3: Lower bound
+        // 情況 3：下限
         draft.adjustFirstDownbeat(delta: -1)
         #expect(draft.firstDownbeat == 0)
         
-        // Case 4: Normal range, increase
+        // 情況 4：正常範圍，增加
         draft.adjustFirstDownbeat(delta: 1)
         #expect(draft.firstDownbeat == 1)
         
-        // Case 5: Upper bound
+        // 情況 5：上限
         draft.adjustFirstDownbeat(delta: 1)
         #expect(draft.firstDownbeat == 1)
         
-        // Case 6: Out of range, increase should stay out of range (UI will disable button)
+        // 情況 6：超出範圍，增加時應保持超出範圍（UI 會禁用按鈕）
         draft.firstDownbeat = 5
         draft.adjustFirstDownbeat(delta: 1)
         #expect(draft.firstDownbeat == 6)
         
-        // Case 7: Negative range, increase should jump to 0
+        // 情況 7：負數範圍，增加時應跳至 0
         draft.firstDownbeat = -5
         draft.adjustFirstDownbeat(delta: 1)
         #expect(draft.firstDownbeat == 0)
@@ -165,33 +218,33 @@ import Foundation
         var draft = StudioDraft()
         let duration = 10.0
         
-        // Valid tap
+        // 有效拍點
         draft.record(1.0, duration: duration)
         #expect(draft.taps == [1.0])
         
-        // Too close (< 80ms)
+        // 過近 (< 80ms)
         draft.record(1.05, duration: duration)
         #expect(draft.taps == [1.0])
         
-        // Valid tap
+        // 有效拍點
         draft.record(1.1, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
         
-        // Out of bounds
+        // 超出範圍
         draft.record(11.0, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
         
-        // Negative (too early)
+        // 負值 (太早)
         draft.record(-1.0, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
         
-        // Non-finite
+        // 非有限值
         draft.record(.infinity, duration: duration)
         #expect(draft.taps == [1.0, 1.1])
     }
 
     @Test func testDraftRecordingEarlyFirstBeat() {
-        // 1. First beat tolerance (-0.3 to 0)
+        // 1. 首拍容錯 (-0.3 到 0)
         let toleranceValues = [-0.3, -0.1, -0.001, 0.0]
         for val in toleranceValues {
             var draft = StudioDraft()
@@ -199,7 +252,7 @@ import Foundation
             #expect(draft.taps == [0.0], "Value \(val) should be normalized to 0.0")
         }
         
-        // 2. Rejection of values < -0.3 or non-finite
+        // 2. 拒絕 < -0.3 或非有限值
         let rejectedValues = [-0.3001, -1.0, Double.nan, Double.infinity, -Double.infinity]
         for val in rejectedValues {
             var draft = StudioDraft()
@@ -207,28 +260,28 @@ import Foundation
             #expect(draft.taps == [], "Value \(val) should be rejected")
         }
         
-        // 3. Sequence test: -0.2, then negative, 0, 0.079, 0.08
+        // 3. 序列測試：-0.2, 然後負值, 0, 0.079, 0.08
         var seqDraft = StudioDraft()
         seqDraft.record(-0.2, duration: 10.0) // [0.0]
         #expect(seqDraft.taps == [0.0])
         
-        seqDraft.record(-0.1, duration: 10.0) // Rejected (normalized to 0.0, but 0.0 <= 0.0)
-        seqDraft.record(0.0, duration: 10.0)   // Rejected (0.0 <= 0.0)
-        seqDraft.record(0.079, duration: 10.0) // Rejected (0.079 - 0.0 < 0.08)
+        seqDraft.record(-0.1, duration: 10.0) // 拒絕 (歸零後 0.0 <= 0.0)
+        seqDraft.record(0.0, duration: 10.0)   // 拒絕 (0.0 <= 0.0)
+        seqDraft.record(0.079, duration: 10.0) // 拒絕 (0.079 - 0.0 < 0.08)
         #expect(seqDraft.taps == [0.0])
         
-        seqDraft.record(0.08, duration: 10.0)  // Accepted (0.08 - 0.0 >= 0.08)
+        seqDraft.record(0.08, duration: 10.0)  // 接受 (0.08 - 0.0 >= 0.08)
         #expect(seqDraft.taps == [0.0, 0.08])
     }
 
     @Test func testDraftRecordingDurationBoundaries() {
         var draft = StudioDraft()
         
-        // Duration is 0: no matter the time, should not record
+        // 長度為 0：無論時間為何，都不應錄製
         draft.record(0.0, duration: 0.0)
         #expect(draft.taps == [])
         
-        // Time equals duration: should be rejected (normalizedTime < duration)
+        // 時間等於長度：應被拒絕 (normalizedTime < duration)
         draft.record(10.0, duration: 10.0)
         #expect(draft.taps == [])
     }
@@ -240,13 +293,13 @@ import Foundation
         draft.taps = [1.0, 2.0, 3.0, 4.0]
         draft.shiftMs = 10.0 // +10ms
         
-        // 1. Test limit
+        // 1. 測試限制
         #expect(draft.previewBeats(duration: duration, limit: 2) == [3.01, 4.01])
         
-        // 2. Test limit > count
+        // 2. 測試限制 > 拍數
         #expect(draft.previewBeats(duration: duration, limit: 10) == [1.01, 2.01, 3.01, 4.01])
         
-        // 3. Test limit <= 0
+        // 3. 測試限制 <= 0
         #expect(draft.previewBeats(duration: duration, limit: 0) == [])
         #expect(draft.previewBeats(duration: duration, limit: -1) == [])
     }
@@ -282,14 +335,14 @@ import Foundation
         // 1.0 + 0.01 = 1.01
         #expect(beats == [1.01, 2.01, 3.01])
         
-        // Test out of bounds after shift
+        // 測試平移後超出範圍
         draft.taps = [0.0, 9.995]
         draft.shiftMs = 10.0
         // 0.0 + 0.01 = 0.01 (OK)
-        // 9.995 + 0.01 = 10.005 (clamped)
+        // 9.995 + 0.01 = 10.005 (強制限制)
         #expect(draft.cleanedBeats(duration: duration) == [0.01, 9.999])
         
-        // Test duplicates after rounding
+        // 測試捨入後重複
         draft.taps = [1.0001, 1.0002]
         draft.shiftMs = 0
         #expect(draft.cleanedBeats(duration: duration) == [1.0])
@@ -308,16 +361,16 @@ import Foundation
         #expect(map?.beatsPerBar == 4)
         #expect(map?.firstDownbeat == 0)
         
-        // Too few beats
+        // 拍數太少
         draft.taps = [1.0]
         #expect(draft.makeMap(duration: duration) == nil)
         
-        // Invalid firstDownbeat
+        // 無效強拍索引
         draft.taps = [1.0, 2.0]
         draft.firstDownbeat = 5
         #expect(draft.makeMap(duration: duration) == nil)
         
-        // Invalid beatsPerBar (should be clamped)
+        // 無效拍號 (應被強制限制)
         draft.beatsPerBar = 0
         draft.taps = [1.0, 2.0]
         draft.firstDownbeat = 0
@@ -331,7 +384,7 @@ import Foundation
         draft.firstDownbeat = 2
         draft.shiftMs = 100.0
         
-        // Test undo clamps firstDownbeat
+        // 測試 undo 會強制限制 firstDownbeat
         draft.undo() // taps: [1.0, 2.0]
         #expect(draft.firstDownbeat == 1)
         
@@ -341,7 +394,7 @@ import Foundation
         draft.undo() // taps: []
         #expect(draft.firstDownbeat == 0)
         
-        // Test clear resets everything except beatsPerBar
+        // 測試 clear 會重置除拍號以外的所有內容
         draft.taps = [1.0, 2.0]
         draft.firstDownbeat = 1
         draft.shiftMs = 50.0
@@ -360,15 +413,15 @@ import Foundation
         draft.taps = [0.1, 0.2]
         draft.firstDownbeat = 0
         
-        // Valid shift
+        // 有效平移
         draft.shiftMs = 10.0
         #expect(draft.makeMap(duration: duration) != nil)
         
-        // Shift beyond the end preserves both beats
+        // 平移至末端仍保留兩拍
         draft.shiftMs = 1000.0 // +1s
         #expect(draft.makeMap(duration: duration)?.beats == [0.998, 0.999])
         
-        // Reset shift recovers map
+        // 重置平移可恢復地圖
         draft.shiftMs = 0
         #expect(draft.makeMap(duration: duration) != nil)
     }
@@ -403,7 +456,7 @@ import Foundation
         #expect(track.hasSavedDraft == false)
         #expect(track.playbackPiece.isPlaceholder == true)
         
-        // Valid map
+        // 有效地圖
         let map = BeatMap(beats: [1.0, 2.0], beatsPerBar: 4, firstDownbeat: 0)
         let readyTrack = StudioTrack(
             id: "studio-123",
@@ -420,7 +473,7 @@ import Foundation
         #expect(readyTrack.readyPiece?.isPlaceholder == false)
         #expect(readyTrack.readyPiece?.id == "studio-123")
         
-        // Map with invalid beats (out of duration)
+        // 地圖拍點無效 (超出長度)
         let badMap = BeatMap(beats: [1.0, 11.0], beatsPerBar: 4, firstDownbeat: 0)
         let badTrack = StudioTrack(
             id: "studio-123",
@@ -513,7 +566,7 @@ import Foundation
         var draft = StudioDraft()
         let duration = 10.0
         draft.taps = [1.0, 2.0]
-        draft.firstDownbeat = 5 // Out of bounds
+        draft.firstDownbeat = 5 // 超出範圍
         
         let map = draft.makeMap(duration: duration)
         #expect(map == nil, "Map should be nil if firstDownbeat is out of bounds")
@@ -522,117 +575,117 @@ import Foundation
     @Test func testStudioDraftEditing() {
         let duration = 10.0
         
-        // --- moveBeat ---
+        // --- 移動拍點 ---
         var draft = StudioDraft()
-        draft.taps = [1.0, 1.1] // 100ms gap
+        draft.taps = [1.0, 1.1] // 100ms 間隔
         
-        // Move later: 1.0 -> 1.01
+        // 向後移動：1.0 -> 1.01
         #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == true)
         #expect(draft.taps[0] == 1.01)
         
-        // Move earlier: 1.01 -> 1.0
+        // 向前移動：1.01 -> 1.0
         #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == true)
         #expect(draft.taps[0] == 1.0)
         
-        // Boundary: 0s
+        // 邊界：0s
         draft.taps = [0.005]
         #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == false)
         #expect(draft.taps[0] == 0.005)
         
-        // Boundary: duration
+        // 邊界：duration
         draft.taps = [duration - 0.005]
         #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false)
         #expect(draft.taps[0] == duration - 0.005)
         
-        // Gap: exactly 80ms
+        // 間隔：正好 80ms
         draft.taps = [1.0, 1.08]
-        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false) // 1.01, gap 70ms -> False
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false) // 1.01, 間隔 70ms -> False
         
-        // Let's re-test:
-        draft.taps = [1.0, 1.09] // 90ms gap
-        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == true) // 1.01, gap 80ms -> True
+        // 重新測試：
+        draft.taps = [1.0, 1.09] // 90ms 間隔
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == true) // 1.01, 間隔 80ms -> True
         #expect(draft.taps[0] == 1.01)
         
-        // Gap: < 80ms
-        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false) // 1.02, gap 70ms -> False
+        // 間隔：< 80ms
+        #expect(draft.moveBeat(at: 0, direction: .later, duration: duration) == false) // 1.02, 間隔 70ms -> False
         #expect(draft.taps[0] == 1.01)
         
-        // Invalid index
+        // 無效索引
         #expect(draft.moveBeat(at: 10, direction: .later, duration: duration) == false)
         
-        // --- insertBeat ---
-        draft.taps = [1.0, 1.2] // 200ms gap
+        // --- 插入拍點 ---
+        draft.taps = [1.0, 1.2] // 200ms 間隔
         #expect(draft.insertBeat(after: 0) == true)
         #expect(draft.taps == [1.0, 1.1, 1.2])
         
-        // Gap: exactly 160ms
+        // 間隔：正好 160ms
         draft.taps = [1.0, 1.16]
         #expect(draft.insertBeat(after: 0) == true)
         #expect(draft.taps == [1.0, 1.08, 1.16])
         
-        // Gap: 159ms
+        // 間隔：159ms
         draft.taps = [1.0, 1.159]
         #expect(draft.insertBeat(after: 0) == false)
         
-        // Last beat cannot be inserted after
+        // 最後一拍之後不能插入
         draft.taps = [1.0, 1.2, 1.4]
         #expect(draft.insertBeat(after: 2) == false)
         
-        // Invalid index
+        // 無效索引
         #expect(draft.insertBeat(after: -1) == false)
         
-        // --- deleteBeat ---
+        // --- 刪除拍點 ---
         draft.taps = [1.0, 1.1, 1.2]
-        draft.firstDownbeat = 1 // 1.1 is downbeat
+        draft.firstDownbeat = 1 // 1.1 是強拍
         
-        // Delete before downbeat
+        // 刪除強拍之前的拍點
         #expect(draft.deleteBeat(at: 0) == true)
         #expect(draft.taps == [1.1, 1.2])
-        #expect(draft.firstDownbeat == 0) // 1.1 still downbeat
+        #expect(draft.firstDownbeat == 0) // 1.1 仍是強拍
         
-        // Delete downbeat itself
+        // 刪除強拍本身
         #expect(draft.deleteBeat(at: 0) == true)
         #expect(draft.taps == [1.2])
-        #expect(draft.firstDownbeat == 0) // clamped to remaining
+        #expect(draft.firstDownbeat == 0) // 強制限制至剩餘拍點
         
-        // Delete until empty
+        // 刪除直到清空
         #expect(draft.deleteBeat(at: 0) == true)
         #expect(draft.taps == [])
         #expect(draft.firstDownbeat == 0)
         
-        // Invalid index
+        // 無效索引
         #expect(draft.deleteBeat(at: 0) == false)
         
-        // --- truncateForRecording ---
+        // --- 截斷錄製 ---
         draft.taps = [1.0, 1.1, 1.2]
         draft.firstDownbeat = 1
         draft.beatsPerBar = 4
         draft.shiftMs = 10.0
         
-        // Truncate middle
+        // 截斷中間
         #expect(draft.truncateForRecording(from: 2) == true)
         #expect(draft.taps == [1.0, 1.1])
         #expect(draft.firstDownbeat == 1)
         #expect(draft.beatsPerBar == 4)
         #expect(draft.shiftMs == 10.0)
         
-        // Truncate first
+        // 截斷首拍
         #expect(draft.truncateForRecording(from: 1) == true)
         #expect(draft.taps == [1.0])
         
-        // Truncate all
+        // 截斷全部
         #expect(draft.truncateForRecording(from: 0) == true)
         #expect(draft.taps == [])
         
-        // Out of bounds
+        // 超出範圍
         #expect(draft.truncateForRecording(from: 10) == false)
         #expect(draft.truncateForRecording(from: -1) == false)
         
-        // --- canMove / canInsert ---
+        // --- 可移動 / 可插入 ---
         draft.taps = [1.0, 1.2]
         #expect(draft.canMoveBeat(at: 0, direction: .later, duration: duration) == true)
         #expect(draft.canInsertBeat(after: 0) == true)
-        #expect(draft.taps == [1.0, 1.2]) // Original unchanged
+        #expect(draft.taps == [1.0, 1.2]) // 原始拍點未改變
     }
 
     @Test func testSavePlanExecution() {
