@@ -27,6 +27,9 @@ struct StudioEditorView: View {
     @State private var didCommitAndDismiss = false
     @State private var showSaveErrorAlert = false
 
+    @State private var pendingRetake: StudioRetake?
+    @State private var activeRetake: StudioRetake?
+
     @FocusState private var padFocused: Bool
     @State private var selectedBeatIndex: Int?
     #if DEBUG
@@ -270,6 +273,7 @@ struct StudioEditorView: View {
             if !playing {
                 isTapping = false
                 isPreviewing = false
+                handleTappingFinished()
             }
         }
         .alert("Save failed", isPresented: $showSaveErrorAlert) {
@@ -327,8 +331,19 @@ struct StudioEditorView: View {
                         // 首拍索引
                         VStack(alignment: .leading) {
                             Text("First downbeat").font(.caption2).foregroundStyle(Palette.horsehair)
-                            Stepper("Beat \(draft.firstDownbeat + 1)", value: $draft.firstDownbeat, in: 0...max(0, draft.taps.count - 1))
+                            if !draft.taps.isEmpty {
+                                Stepper("Beat \(draft.firstDownbeat + 1)", value: Binding(
+                                    get: { draft.firstDownbeat },
+                                    set: { newValue in
+                                        if newValue >= 0 && newValue < draft.taps.count {
+                                            draft.firstDownbeat = newValue
+                                        }
+                                    }
+                                ))
                                 .foregroundStyle(Palette.oldIvory)
+                            } else {
+                                Text("Beat 1").foregroundStyle(Palette.oldIvory)
+                            }
                         }
                         
                         // 平移校正
@@ -436,6 +451,17 @@ struct StudioEditorView: View {
                             }
                             .buttonStyle(.bordered)
                         }
+                        
+                        Button {
+                            startRetake()
+                        } label: {
+                            Text("Record from here")
+                                .frame(maxWidth: .infinity)
+                                .foregroundStyle(Palette.ebony)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Palette.horsehair)
+                        .disabled(selectedBeatIndex == nil || isTapping || audio.lastError != nil)
                     }
                     .frame(maxWidth: 300)
                 }
@@ -448,6 +474,19 @@ struct StudioEditorView: View {
             }
         }
         .id("studioBeatEditor")
+        .confirmationDialog("Record from here?", isPresented: Binding(
+            get: { pendingRetake != nil },
+            set: { if !$0 { pendingRetake = nil } }
+        )) {
+            Button("Record from here", role: .destructive) {
+                confirmRetake()
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRetake = nil
+            }
+        } message: {
+            Text("This will replace the selected beat and all following beats. Earlier beats will be kept.")
+        }
     }
 
     private func beatPosition(for index: Int) -> (bar: Int, beat: Int) {
@@ -572,9 +611,15 @@ struct StudioEditorView: View {
                             }
                             
                             if isTapping {
-                                Text("Tap here or press the space bar.")
-                                    .font(.callout)
-                                    .foregroundStyle(Palette.oldIvory.opacity(0.6))
+                                if activeRetake != nil {
+                                    Text("Get ready. Start tapping at the selected beat.")
+                                        .font(.callout)
+                                        .foregroundStyle(Palette.oldIvory.opacity(0.6))
+                                } else {
+                                    Text("Tap here or press the space bar.")
+                                        .font(.callout)
+                                        .foregroundStyle(Palette.oldIvory.opacity(0.6))
+                                }
                             } else {
                                 Text("Press Start recording.")
                                     .font(.callout)
@@ -634,6 +679,7 @@ struct StudioEditorView: View {
         
         selectedBeatIndex = nil
         draft.clear()
+        activeRetake = nil
         audio.clicksEnabled = false
         audio.playbackRate = playbackRate
         countdownEnd = AudioManager.now() + 3
@@ -649,9 +695,60 @@ struct StudioEditorView: View {
         }
     }
 
+    private func startRetake() {
+        guard let index = selectedBeatIndex,
+              let retake = StudioRetake(draft: draft, index: index, duration: track.duration) else {
+            return
+        }
+        pendingRetake = retake
+    }
+
+    private func confirmRetake() {
+        guard let plan = pendingRetake else { return }
+        pendingRetake = nil
+        
+        // 再次核對索引與時間
+        guard let currentRetake = StudioRetake(draft: draft, index: plan.index, duration: track.duration) else {
+            studioError = "Invalid retake point."
+            return
+        }
+        
+        var retakeDraft = draft
+        if !retakeDraft.truncateForRecording(from: currentRetake.index) {
+            studioError = "Failed to truncate draft."
+            return
+        }
+        
+        // 停止試聽、關掉 clicks、沿用 playbackRate
+        if isPreviewing { stopPreview() }
+        audio.clicksEnabled = false
+        audio.playbackRate = playbackRate
+        
+        audio.play(fromSourceTime: plan.playbackStart)
+        
+        if audio.isPlaying {
+            draft = retakeDraft
+            activeRetake = currentRetake
+            selectedBeatIndex = nil
+            isTapping = true
+            padFocused = true
+            countdownEnd = 0
+            studioError = nil
+        } else {
+            studioError = "Could not start playback. Please try again."
+        }
+    }
+
     private func recordTap() {
-        guard isTapping, AudioManager.now() > countdownEnd - 0.3,
-              let t = audio.audibleSourceTime else { return }
+        guard isTapping, let t = audio.audibleSourceTime else { return }
+        
+        // 重錄期間：必須通過 accepts 且不使用倒數容錯
+        if let retake = activeRetake {
+            guard retake.accepts(t) else { return }
+        } else {
+            // 一般錄製：使用倒數容錯
+            guard AudioManager.now() > countdownEnd - 0.3 else { return }
+        }
         
         let previousCount = draft.taps.count
         draft.record(t, duration: track.duration)
@@ -663,6 +760,12 @@ struct StudioEditorView: View {
     private func finishTapping() {
         audio.stop()
         isTapping = false
+        handleTappingFinished()
+    }
+
+    private func handleTappingFinished() {
+        activeRetake = nil
+        _ = persist(.background)
     }
 
     private func save() {

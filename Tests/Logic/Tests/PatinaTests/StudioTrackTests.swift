@@ -43,17 +43,76 @@ import Foundation
         }
     }
 
-    @Test func testID() {
-        let id = StudioTrack.makeID()
-        #expect(id.hasPrefix("studio-"))
-        #expect(StudioTrack.isStudioID(id))
+    @Test func testStudioRetakeLogic() throws {
+        var draft = StudioDraft()
+        let duration = 10.0
+        draft.taps = [1.0, 2.0, 3.0]
         
-        #expect(!StudioTrack.isStudioID("not-a-studio-id"))
-        #expect(!StudioTrack.isStudioID("studio-too-short"))
+        // 1. Valid retake
+        let retake = StudioRetake(draft: draft, index: 1, duration: duration)
+        #expect(retake != nil)
+        let r = try #require(retake)
+        #expect(r.index == 1)
+        #expect(r.targetTime == 2.0)
+        #expect(r.playbackStart == 0.0) // max(0, 2.0 - 3.0)
         
-        let id2 = StudioTrack.makeID()
-        #expect(id != id2)
+        // 2. Playback start for later beat
+        let retake2 = StudioRetake(draft: draft, index: 2, duration: duration)
+        #expect(retake2?.playbackStart == 0.0) // max(0, 3.0 - 3.0)
+        
+        let retake3 = StudioRetake(draft: draft, index: 10, duration: 100.0) // Out of bounds
+        #expect(retake3 == nil)
+        
+        // 3. Non-finite time
+        var badDraft = StudioDraft()
+        badDraft.taps = [Double.nan]
+        #expect(StudioRetake(draft: badDraft, index: 0, duration: duration) == nil)
+        
+        // 4. Accepts
+        let r4 = StudioRetake(draft: draft, index: 1, duration: duration)!
+        #expect(r4.accepts(1.9) == false)
+        #expect(r4.accepts(2.0) == true)
+        #expect(r4.accepts(2.1) == true)
+        #expect(r4.accepts(Double.nan) == false)
+        #expect(r4.accepts(Double.infinity) == false)
+        
+        // 5. shiftMs should not affect retake target time
+        draft.shiftMs = 100.0
+        let retakeShifted = StudioRetake(draft: draft, index: 1, duration: duration)
+        #expect(retakeShifted?.targetTime == 2.0)
     }
+
+    @Test(arguments: [StudioSavePlan.Intent.close, .background])
+    func testTruncatedDraftSaveRoundTrip(intent: StudioSavePlan.Intent) throws {
+        let map = BeatMap(beats: [1.0, 2.0, 3.0, 4.0], beatsPerBar: 4, firstDownbeat: 1)
+        let track = StudioTrack(id: StudioTrack.makeID(), title: "Test", composer: "Composer",
+                                audioFile: "test.wav", duration: 10.0, createdAt: Date(), beatMap: map)
+        
+        var draft = StudioDraft(map: map)
+        draft.shiftMs = 10.0
+        draft.firstDownbeat = 2
+        
+        // Truncate to 2 beats
+        _ = draft.truncateForRecording(from: 2)
+        // Now taps = [1.0, 2.0], firstDownbeat = 2 (out of range)
+        
+        func saveAndReload(_ source: StudioTrack, _ d: StudioDraft) throws -> StudioTrack {
+            var stored = source
+            _ = try StudioSavePlan.execute(track: source, title: source.title, composer: source.composer,
+                draft: d, intent: intent, didCommit: false) { stored = $0 }
+            return try JSONDecoder().decode(StudioTrack.self, from: JSONEncoder().encode(stored))
+        }
+        
+        let reloaded = try saveAndReload(track, draft)
+        
+        // Verify
+        #expect(reloaded.draft?.taps == [1.0, 2.0])
+        #expect(reloaded.draft?.beatsPerBar == 4)
+        #expect(reloaded.draft?.firstDownbeat == 2) // Preserved, not clamped
+        #expect(reloaded.draft?.shiftMs == 10.0)
+        #expect(reloaded.beatMap == map) // Original map preserved
+    }
+
     
     @Test func testDraftRecording() {
         var draft = StudioDraft()

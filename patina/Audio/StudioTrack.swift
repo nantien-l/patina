@@ -258,6 +258,29 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
     }
 }
 
+/// 指定位置重錄的設定。
+nonisolated struct StudioRetake: Equatable, Sendable {
+    let index: Int
+    let targetTime: Double
+    
+    var playbackStart: Double {
+        max(0, targetTime - 3)
+    }
+    
+    init?(draft: StudioDraft, index: Int, duration: Double) {
+        guard index >= 0, index < draft.taps.count else { return nil }
+        let time = draft.taps[index]
+        guard time.isFinite, time >= 0, time < duration else { return nil }
+        
+        self.index = index
+        self.targetTime = time
+    }
+    
+    func accepts(_ sourceTime: Double) -> Bool {
+        sourceTime.isFinite && sourceTime >= targetTime
+    }
+}
+
 /// 儲存計畫：決定是否需要寫入檔案以及儲存後的行為。
 nonisolated struct StudioSavePlan: Equatable, Sendable {
     enum Intent: Equatable, Sendable {
