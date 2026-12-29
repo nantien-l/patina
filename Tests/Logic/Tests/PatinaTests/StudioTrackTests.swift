@@ -29,12 +29,15 @@ import Foundation
         let mapD2 = try #require(draft.makeMap(duration: duration))
         #expect(mapD2.firstDownbeat == 2)
         #expect(mapD2.beats[2] == 0.9)
+        #expect(mapD2.isDownbeat(2))
         
         // 強拍在索引 0
         draft.firstDownbeat = 0
         let mapD0 = try #require(draft.makeMap(duration: duration))
         #expect(mapD0.firstDownbeat == 0)
         #expect(mapD0.beats[0] == 0)
+        #expect(mapD0.isDownbeat(0))
+        #expect(mapD0.isDownbeat(4))
         
         // 截斷至 3 拍
         _ = draft.truncateForRecording(from: 3)
@@ -55,6 +58,13 @@ import Foundation
         // 一致性驗證
         #expect(draft.makeMap(duration: duration) == mapZero)
         #expect(draft.previewBeats(duration: duration) == mapZero.beats)
+        
+        // 平移歸零後，將 firstDownbeat 設為 2，驗證結果一致
+        draft.firstDownbeat = 2
+        let mapFinal = try #require(draft.makeMap(duration: duration))
+        #expect(mapFinal.firstDownbeat == 2)
+        #expect(mapFinal.beats == [0.1, 0.6, 1.1])
+        #expect(draft.makeMap(duration: duration) == mapFinal)
     }
 
     @Test(arguments: [StudioSavePlan.Intent.close, .background])
@@ -570,6 +580,27 @@ import Foundation
         
         let map = draft.makeMap(duration: duration)
         #expect(map == nil, "Map should be nil if firstDownbeat is out of bounds")
+    }
+
+    @Test func testMoveBeatPrecision() {
+        var draft = StudioDraft()
+        let duration = 10.0
+        
+        // 1. 從 0.030 秒連續提前三次成功抵達 0 秒
+        draft.taps = [0.030]
+        #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == true) // ~0.020
+        #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == true) // ~0.010
+        #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == true) // 0.000
+        #expect(draft.taps[0] == 0.0)
+        
+        // 2. 第四次提前失敗且維持 0 秒
+        #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == false)
+        #expect(draft.taps[0] == 0.0)
+        
+        // 3. 0.005 秒提前仍失敗
+        draft.taps = [0.005]
+        #expect(draft.moveBeat(at: 0, direction: .earlier, duration: duration) == false)
+        #expect(draft.taps[0] == 0.005)
     }
 
     @Test func testStudioDraftEditing() {

@@ -109,7 +109,12 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         guard index >= 0, index < taps.count else { return false }
         
         let delta = (direction == .earlier) ? -0.010 : 0.010
-        let newTime = taps[index] + delta
+        var newTime = taps[index] + delta
+        
+        // 修正浮點誤差：若接近 0 則歸零
+        if abs(newTime) < 1e-9 {
+            newTime = 0
+        }
         
         guard newTime.isFinite, newTime >= 0, newTime < duration else { return false }
         
