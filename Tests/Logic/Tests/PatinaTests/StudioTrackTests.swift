@@ -125,6 +125,42 @@ import Foundation
     }
 
     
+    @Test func testFirstDownbeatAdjustment() {
+        var draft = StudioDraft()
+        draft.taps = [1.0, 2.0] // count = 2, indices 0, 1
+        
+        // Case 1: Out of range, decrease should jump to last valid index
+        draft.firstDownbeat = 5
+        draft.adjustFirstDownbeat(delta: -1)
+        #expect(draft.firstDownbeat == 1)
+        
+        // Case 2: Normal range, decrease
+        draft.adjustFirstDownbeat(delta: -1)
+        #expect(draft.firstDownbeat == 0)
+        
+        // Case 3: Lower bound
+        draft.adjustFirstDownbeat(delta: -1)
+        #expect(draft.firstDownbeat == 0)
+        
+        // Case 4: Normal range, increase
+        draft.adjustFirstDownbeat(delta: 1)
+        #expect(draft.firstDownbeat == 1)
+        
+        // Case 5: Upper bound
+        draft.adjustFirstDownbeat(delta: 1)
+        #expect(draft.firstDownbeat == 1)
+        
+        // Case 6: Out of range, increase should stay out of range (UI will disable button)
+        draft.firstDownbeat = 5
+        draft.adjustFirstDownbeat(delta: 1)
+        #expect(draft.firstDownbeat == 6)
+        
+        // Case 7: Negative range, increase should jump to 0
+        draft.firstDownbeat = -5
+        draft.adjustFirstDownbeat(delta: 1)
+        #expect(draft.firstDownbeat == 0)
+    }
+
     @Test func testDraftRecording() {
         var draft = StudioDraft()
         let duration = 10.0

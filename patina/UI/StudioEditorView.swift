@@ -335,11 +335,10 @@ struct StudioEditorView: View {
                                 Stepper("Beat \(draft.firstDownbeat + 1)", value: Binding(
                                     get: { draft.firstDownbeat },
                                     set: { newValue in
-                                        if newValue >= 0 && newValue < draft.taps.count {
-                                            draft.firstDownbeat = newValue
-                                        }
+                                        let delta = newValue - draft.firstDownbeat
+                                        draft.adjustFirstDownbeat(delta: delta)
                                     }
-                                ))
+                                ), in: 0...max(0, draft.taps.count - 1))
                                 .foregroundStyle(Palette.oldIvory)
                             } else {
                                 Text("Beat 1").foregroundStyle(Palette.oldIvory)

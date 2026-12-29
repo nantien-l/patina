@@ -167,6 +167,27 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         return true
     }
 
+    mutating func adjustFirstDownbeat(delta: Int) {
+        let count = taps.count
+        guard count > 0 else { return }
+        
+        if delta < 0 {
+            if firstDownbeat >= count {
+                firstDownbeat = count - 1
+            } else {
+                firstDownbeat = max(0, firstDownbeat - 1)
+            }
+        } else if delta > 0 {
+            if firstDownbeat < 0 {
+                firstDownbeat = 0
+            } else if firstDownbeat >= count {
+                firstDownbeat += 1
+            } else {
+                firstDownbeat = min(count - 1, firstDownbeat + 1)
+            }
+        }
+    }
+
     func canMoveBeat(at index: Int, direction: BeatMove, duration: Double) -> Bool {
         var copy = self
         return copy.moveBeat(at: index, direction: direction, duration: duration)
