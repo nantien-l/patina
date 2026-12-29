@@ -48,7 +48,7 @@ import Foundation
         let duration = 10.0
         draft.taps = [1.0, 2.0, 3.0]
         
-        // 1. Valid retake
+        // 1. 有效的重錄
         let retake = StudioRetake(draft: draft, index: 1, duration: duration)
         #expect(retake != nil)
         let r = try #require(retake)
@@ -56,19 +56,19 @@ import Foundation
         #expect(r.targetTime == 2.0)
         #expect(r.playbackStart == 0.0) // max(0, 2.0 - 3.0)
         
-        // 2. Playback start for later beat
+        // 2. 後續拍點的播放起點
         let retake2 = StudioRetake(draft: draft, index: 2, duration: duration)
         #expect(retake2?.playbackStart == 0.0) // max(0, 3.0 - 3.0)
         
-        let retake3 = StudioRetake(draft: draft, index: 10, duration: 100.0) // Out of bounds
+        let retake3 = StudioRetake(draft: draft, index: 10, duration: 100.0) // 超出範圍
         #expect(retake3 == nil)
         
-        // 3. Non-finite time
+        // 3. 非有限時間
         var badDraft = StudioDraft()
         badDraft.taps = [Double.nan]
         #expect(StudioRetake(draft: badDraft, index: 0, duration: duration) == nil)
         
-        // 4. Accepts
+        // 4. 接受度判斷 (Accepts)
         let r4 = StudioRetake(draft: draft, index: 1, duration: duration)!
         #expect(r4.accepts(1.9) == false)
         #expect(r4.accepts(2.0) == true)
@@ -76,7 +76,18 @@ import Foundation
         #expect(r4.accepts(Double.nan) == false)
         #expect(r4.accepts(Double.infinity) == false)
         
-        // 5. shiftMs should not affect retake target time
+        // 4b. 指定目標與預備起點的重錄（例如：目標 7.5s，預備起點 4.5s）
+        var draftLong = StudioDraft()
+        draftLong.taps = [1.0, 7.5]
+        let rLong = StudioRetake(draft: draftLong, index: 1, duration: duration)!
+        #expect(rLong.targetTime == 7.5)
+        #expect(rLong.playbackStart == 4.5) // 7.5 - 3.0
+        #expect(rLong.accepts(4.4) == false) // 預備起點前（雖然 accepts 僅檢查目標時間）
+        #expect(rLong.accepts(7.4) == false) // 預備起點後，目標時間前
+        #expect(rLong.accepts(7.5) == true)  // 正好到達目標
+        #expect(rLong.accepts(7.6) == true)  // 超過目標
+        
+        // 5. shiftMs 不應影響重錄的目標時間
         draft.shiftMs = 100.0
         let retakeShifted = StudioRetake(draft: draft, index: 1, duration: duration)
         #expect(retakeShifted?.targetTime == 2.0)

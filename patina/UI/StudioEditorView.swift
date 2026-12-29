@@ -634,12 +634,13 @@ struct StudioEditorView: View {
                             }
                             
                             if isTapping {
-                                if activeRetake != nil {
-                                    Text("Get ready. Start tapping at the selected beat.")
+                                let isReady = activeRetake == nil || activeRetake?.accepts(audio.audibleSourceTime ?? -1.0) == true
+                                if isReady {
+                                    Text("Tap here or press the space bar.")
                                         .font(.callout)
                                         .foregroundStyle(Palette.oldIvory.opacity(0.6))
                                 } else {
-                                    Text("Tap here or press the space bar.")
+                                    Text("Get ready. Start tapping at the selected beat.")
                                         .font(.callout)
                                         .foregroundStyle(Palette.oldIvory.opacity(0.6))
                                 }
