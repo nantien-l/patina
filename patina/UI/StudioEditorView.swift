@@ -388,6 +388,8 @@ struct StudioEditorView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .id(index)
+                                .accessibilityLabel(beatAccessibilityLabel(for: index))
+                                .accessibilityAddTraits(selectedBeatIndex == index ? [.isSelected] : [])
                             }
                         }
                     }
@@ -418,6 +420,7 @@ struct StudioEditorView: View {
                             }
                             .buttonStyle(.bordered)
                             .disabled(!draft.canMoveBeat(at: index, direction: .earlier, duration: track.duration))
+                            .accessibilityHint("Move beat 10 milliseconds earlier")
                             
                             Button {
                                 _ = draft.moveBeat(at: index, direction: .later, duration: track.duration)
@@ -427,6 +430,7 @@ struct StudioEditorView: View {
                             }
                             .buttonStyle(.bordered)
                             .disabled(!draft.canMoveBeat(at: index, direction: .later, duration: track.duration))
+                            .accessibilityHint("Move beat 10 milliseconds later")
                         }
                         
                         GridRow {
@@ -440,6 +444,7 @@ struct StudioEditorView: View {
                             }
                             .buttonStyle(.bordered)
                             .disabled(!draft.canInsertBeat(after: index))
+                            .accessibilityHint("Insert a beat halfway between this beat and the next")
                             
                             Button(role: .destructive) {
                                 if draft.deleteBeat(at: index) {
@@ -450,6 +455,7 @@ struct StudioEditorView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
+                            .accessibilityHint("Remove the selected beat")
                         }
                         
                         Button {
@@ -462,6 +468,7 @@ struct StudioEditorView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Palette.horsehair)
                         .disabled(selectedBeatIndex == nil || isTapping || audio.lastError != nil)
+                        .accessibilityHint("Keep the beginning and re-record from the selected beat onwards")
                     }
                     .frame(maxWidth: 300)
                 }
@@ -521,6 +528,22 @@ struct StudioEditorView: View {
             ? "Pickup, Beat \(position.beat)"
             : "Bar \(position.bar), Beat \(position.beat)"
         return "\(location) · \(time) s"
+    }
+
+    private func beatAccessibilityLabel(for index: Int) -> String {
+        let total = draft.taps.count
+        let position = beatPosition(for: index)
+        let time = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), draft.taps[index])
+        let location = index < draft.firstDownbeat
+            ? "Pickup, Beat \(position.beat)"
+            : "Bar \(position.bar), Beat \(position.beat)"
+        let isDownbeat = position.beat == 1
+        
+        var label = "Beat \(index + 1) of \(total), \(location), \(time) s"
+        if isDownbeat {
+            label += ", Downbeat"
+        }
+        return label
     }
 
     private func mapErrorHint(cleaned: [Double]) -> String {
