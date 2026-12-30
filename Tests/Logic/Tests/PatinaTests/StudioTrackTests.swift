@@ -133,7 +133,8 @@ import Foundation
         
         // 4. 接受度判斷 (Accepts)
         let r4 = StudioRetake(draft: draft, index: 1, duration: duration)!
-        #expect(r4.accepts(1.9) == false)
+        #expect(r4.accepts(1.8) == false)
+        #expect(r4.accepts(1.9) == true) // 早 0.1 秒也收
         #expect(r4.accepts(2.0) == true)
         #expect(r4.accepts(2.1) == true)
         #expect(r4.accepts(Double.nan) == false)
@@ -146,7 +147,8 @@ import Foundation
         #expect(rLong.targetTime == 7.5)
         #expect(rLong.playbackStart == 4.5) // 7.5 - 3.0
         #expect(rLong.accepts(4.4) == false) // 預備起點前（雖然 accepts 僅檢查目標時間）
-        #expect(rLong.accepts(7.4) == false) // 預備起點後，目標時間前
+        #expect(rLong.accepts(7.3) == false) // 預備起點後，早太多
+        #expect(rLong.accepts(7.4) == true)  // 早 0.15 秒以內
         #expect(rLong.accepts(7.5) == true)  // 正好到達目標
         #expect(rLong.accepts(7.6) == true)  // 超過目標
         
@@ -644,27 +646,6 @@ import Foundation
         // 無效索引
         #expect(draft.moveBeat(at: 10, direction: .later, duration: duration) == false)
         
-        // --- 插入拍點 ---
-        draft.taps = [1.0, 1.2] // 200ms 間隔
-        #expect(draft.insertBeat(after: 0) == true)
-        #expect(draft.taps == [1.0, 1.1, 1.2])
-        
-        // 間隔：正好 160ms
-        draft.taps = [1.0, 1.16]
-        #expect(draft.insertBeat(after: 0) == true)
-        #expect(draft.taps == [1.0, 1.08, 1.16])
-        
-        // 間隔：159ms
-        draft.taps = [1.0, 1.159]
-        #expect(draft.insertBeat(after: 0) == false)
-        
-        // 最後一拍之後不能插入
-        draft.taps = [1.0, 1.2, 1.4]
-        #expect(draft.insertBeat(after: 2) == false)
-        
-        // 無效索引
-        #expect(draft.insertBeat(after: -1) == false)
-        
         // --- 刪除拍點 ---
         draft.taps = [1.0, 1.1, 1.2]
         draft.firstDownbeat = 1 // 1.1 是強拍
@@ -712,10 +693,9 @@ import Foundation
         #expect(draft.truncateForRecording(from: 10) == false)
         #expect(draft.truncateForRecording(from: -1) == false)
         
-        // --- 可移動 / 可插入 ---
+        // --- 可移動 ---
         draft.taps = [1.0, 1.2]
         #expect(draft.canMoveBeat(at: 0, direction: .later, duration: duration) == true)
-        #expect(draft.canInsertBeat(after: 0) == true)
         #expect(draft.taps == [1.0, 1.2]) // 原始拍點未改變
     }
 

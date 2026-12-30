@@ -43,11 +43,8 @@ struct StudioView: View {
                                 isImporting = true
                             } label: {
                                 Label("Add music", systemImage: "plus")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Palette.horsehair)
                             }
-                            .buttonStyle(.bordered)
-                            .tint(Palette.frog)
+                            .buttonStyle(GlassCapsuleStyle())
                         }
                         .padding(.horizontal)
 
@@ -253,15 +250,14 @@ struct StudioView: View {
                 Button(track.isReady ? "Edit beats" : (track.hasSavedDraft ? "Continue editing" : "Tap beats")) {
                     selectedTrack = track
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(GlassCapsuleStyle())
                 if track.isReady {
                     Button("Conduct") {
                         app.conductStudioTrack(id: track.id)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(GlassCapsuleStyle())
                 }
             }
-            .tint(Palette.gold)
         }
         .padding(16)
         .lacquerCard()

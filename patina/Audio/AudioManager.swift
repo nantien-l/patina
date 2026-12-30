@@ -50,6 +50,8 @@ final class AudioManager: ObservableObject {
     /// 暫停（收拍）時停在第幾拍；續奏會從下一個整數拍接回去。
     @Published private(set) var pausedAtBeat: Double?
     @Published private(set) var lastError: String?
+    /// 播放被電話、Siri、鬧鐘等打斷時送出；送出的當下還讀得到 `audibleSourceTime`。
+    let interruptions = PassthroughSubject<Void, Never>()
 
     /// 播放速度（0.5–2.0），1.0 = 錄音原速。變速時音高不變。
     @Published var playbackRate: Float = 1.0 {
@@ -117,6 +119,7 @@ final class AudioManager: ObservableObject {
         clickPlayer.volume = 0
         clickSounds = Self.makeClickSounds(sampleRate: sampleRate)
         rebuildGraph(sampleRate: sampleRate, fileFormat: nil)
+        observeInterruptions()
     }
 
     // MARK: - 載入曲目
@@ -455,6 +458,8 @@ final class AudioManager: ObservableObject {
 
     private func segmentDidFinish(token: Int) {
         guard token == playToken else { return }
+        // 引擎被系統停掉時也會收到「播完了」，而且可能比中斷通知早到；離結尾還遠就是被打斷。
+        if let heard = audibleSourceTime, heard < duration - 1 { interruptions.send() }
         stop()
     }
 
@@ -561,6 +566,23 @@ final class AudioManager: ObservableObject {
         } catch {
             lastError = "音訊引擎啟動失敗：\(error.localizedDescription)"
         }
+    }
+
+    private func observeInterruptions() {
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.isPlaying else { return }
+                self.interruptions.send()
+                // 有人接手暫停了：引擎也停乾淨，續播時才會重新啟用音訊工作階段。
+                if !self.isPlaying { self.engine.stop() }
+            }
+        }
+        #endif
     }
 
     private func configureAudioSession() {

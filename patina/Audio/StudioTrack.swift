@@ -147,25 +147,6 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         return true
     }
 
-    mutating func insertBeat(after index: Int) -> Bool {
-        guard index >= 0, index < taps.count - 1 else { return false }
-        
-        let current = taps[index]
-        let next = taps[index + 1]
-        let interval = next - current
-        
-        guard interval >= 0.160 - 1e-9 else { return false }
-        
-        let mid = (current + next) / 2.0
-        taps.insert(mid, at: index + 1)
-        
-        if index + 1 <= firstDownbeat {
-            firstDownbeat += 1
-        }
-        
-        return true
-    }
-
     mutating func truncateForRecording(from index: Int) -> Bool {
         guard index >= 0, index <= taps.count else { return false }
         taps = Array(taps.prefix(index))
@@ -198,11 +179,6 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
         return copy.moveBeat(at: index, direction: direction, duration: duration)
     }
 
-    func canInsertBeat(after index: Int) -> Bool {
-        var copy = self
-        return copy.insertBeat(after: index)
-    }
-
     mutating func undo() {
 
         if !taps.isEmpty { taps.removeLast() }
@@ -232,6 +208,20 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
             result[i].time = min(latest, max(Double(i), shifted)) / 1000
         }
         return result
+    }
+
+    /// 還沒打到曲尾：最後一拍之後，剩下的音樂明顯比拍子的間隔長。
+    /// 曲尾的延長音、靜音和掌聲不算，所以至少要剩十秒，也至少要剩三拍。
+    func isUnfinished(duration: Double) -> Bool {
+        guard let last = taps.last else { return false }
+        let recent = Array(taps.suffix(5))
+        let gap = zip(recent.dropFirst(), recent).map { $0 - $1 }.max() ?? 0
+        return duration - last > max(10, gap * 3)
+    }
+
+    /// 套用平移後每一拍的時間，附上它在 `taps` 裡的位置（進度條用）。
+    func shiftedMarks(duration: Double) -> [StudioTimeline.Mark] {
+        cleanedEntries(duration: duration).map { StudioTimeline.Mark(index: $0.originalIndex, time: $0.time) }
     }
 
     /// 套用平移並保留毫秒精度。
@@ -286,8 +276,13 @@ nonisolated struct StudioDraft: Codable, Equatable, Sendable {
 
 /// 指定位置重錄的設定。
 nonisolated struct StudioRetake: Equatable, Sendable {
+    /// 第一拍可以比原本的位置早按這麼多秒。
+    static let earlyAllowance = 0.15
+
     let index: Int
     let targetTime: Double
+    /// 從第幾秒開始收拍：比目標早一點，但不超過和前一拍的中點，跟著打前一拍不會被當成這一拍。
+    let acceptFrom: Double
     
     var playbackStart: Double {
         max(0, targetTime - 3)
@@ -300,10 +295,12 @@ nonisolated struct StudioRetake: Equatable, Sendable {
         
         self.index = index
         self.targetTime = time
+        let previousGap = index > 0 ? time - draft.taps[index - 1] : .infinity
+        self.acceptFrom = max(0, time - min(Self.earlyAllowance, previousGap / 2))
     }
     
     func accepts(_ sourceTime: Double) -> Bool {
-        sourceTime.isFinite && sourceTime >= targetTime
+        sourceTime.isFinite && sourceTime >= acceptFrom
     }
 }
 
@@ -432,5 +429,42 @@ nonisolated struct StudioSavePlan: Equatable, Sendable {
         return trimmedTitle != track.title || 
                composer != track.composer || 
                draft != baselineDraft
+    }
+}
+
+/// 錄製暫停後要從哪裡接回去：從最後一拍前面幾秒開始放，讓人先跟上音樂。
+/// 每次都看當下的草稿，所以暫停時 Undo 或刪拍後，會從剩下的最後一拍接。
+nonisolated struct StudioResume: Equatable, Sendable {
+    static let leadIn = 3.0
+
+    let playbackStart: Double
+    /// 從第幾秒開始收拍；還沒有任何拍點時不限制。
+    let acceptFrom: Double?
+
+    init(draft: StudioDraft, pausedAt: Double, retake: StudioRetake?) {
+        if let retake, draft.taps.count <= retake.index {
+            // 重錄還沒補到拍：照原本的重錄規則再來一次。
+            playbackStart = retake.playbackStart
+            acceptFrom = retake.acceptFrom
+        } else if let last = draft.taps.last {
+            // 預備時跟著打最後一拍不能重複記；真正的下一拍早一點按也要收得到。
+            // 所以從最近幾拍中最短間隔的一半開始收。
+            let recent = Array(draft.taps.suffix(5))
+            let gap = zip(recent.dropFirst(), recent).map { $0 - $1 }.min() ?? 0.5
+            playbackStart = max(0, last - Self.leadIn)
+            acceptFrom = last + min(0.5, max(0.08, gap / 2))
+        } else {
+            playbackStart = max(0, pausedAt - Self.leadIn)
+            acceptFrom = nil
+        }
+    }
+
+    func accepts(_ sourceTime: Double) -> Bool {
+        sourceTime.isFinite && sourceTime >= (acceptFrom ?? 0)
+    }
+
+    /// 開始收拍前，實際還要等幾秒；太短時由播放端補足。
+    func wait(rate: Double) -> Double {
+        ((acceptFrom ?? playbackStart) - playbackStart) / max(0.1, rate)
     }
 }
